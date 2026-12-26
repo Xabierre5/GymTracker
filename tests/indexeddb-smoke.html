@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GymTracker · Prueba IndexedDB</title>
+<style>body{font:16px system-ui;background:#101318;color:#f3f6fb;padding:20px;max-width:760px;margin:auto}pre{white-space:pre-wrap;background:#191e26;padding:16px;border-radius:12px} .ok{color:#2dcc83}.bad{color:#f16b72}</style></head>
+<body><h1>Prueba de persistencia IndexedDB</h1><p>Esta prueba crea, lee, sustituye y elimina registros de prueba sin tocar la aplicación productiva.</p><pre id="results">Ejecutando…</pre>
+<script type="module">
+import { openDB, put, getById, getAll, remove, readAllStores, setSetting } from '../db.js';
+const out = document.querySelector('#results');
+const lines = [];
+const check = (condition, name) => { if (!condition) throw new Error(name); lines.push(`OK · ${name}`); };
+try {
+  await openDB();
+  const id = `smoke-${crypto.randomUUID()}`;
+  await put('exercises', { id, name: 'TEST TEMPORAL', modality: 'traditional' });
+  check((await getById('exercises', id))?.name === 'TEST TEMPORAL', 'put/get de un ejercicio');
+  check((await getAll('exercises')).some(item => item.id === id), 'getAll de catálogo');
+  const before = await readAllStores();
+  check(Array.isArray(before.plans) && Array.isArray(before.workouts), 'lectura conjunta de todos los almacenes');
+  await setSetting(id, 'test');
+  check((await getById('settings', id))?.value === 'test', 'escritura y lectura de ajustes');
+  await remove('settings', id);
+  check(!(await getById('settings', id)), 'eliminación de ajuste de prueba');
+  await remove('exercises', id);
+  check(!(await getById('exercises', id)), 'eliminación de ejercicio de prueba');
+  lines.push('\nPRUEBA COMPLETADA');
+  out.textContent = lines.join('\n'); out.className = 'ok';
+} catch (error) {
+  lines.push(`ERROR · ${error.message}`); out.textContent = lines.join('\n'); out.className = 'bad';
+}
+</script></body></html>

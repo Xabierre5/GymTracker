@@ -1,0 +1,64 @@
+# GymTracker V1.0
+
+PWA personal para organizar rutinas, registrar sesiones y seguir medidas corporales. No usa cuentas, publicidad, backend, CDN ni bibliotecas externas. Los datos se guardan en IndexedDB del navegador.
+
+## Contenido
+
+- `index.html`, `styles.css`, `app.js`, `db.js`, `utils.js`: aplicación.
+- `manifest.webmanifest`: instalación PWA.
+- `sw.js`: caché offline y actualización de recursos.
+- `assets/`: iconos SVG.
+- `tests/`: pruebas automáticas ejecutables en navegador.
+
+## Publicar en GitHub Pages
+
+1. Descomprime `GymTracker_V1.0.zip`.
+2. Crea un repositorio en GitHub (puede ser privado o público según tu plan y configuración de Pages).
+3. Sube **el contenido de esta carpeta**, no la carpeta contenedora adicional: `index.html`, `app.js`, `db.js`, `utils.js`, `styles.css`, `manifest.webmanifest`, `sw.js`, `assets/` y `tests/`.
+4. En el repositorio, abre **Settings → Pages**.
+5. En **Build and deployment**, elige **Deploy from a branch**, selecciona `main` y `/ (root)` (o la carpeta donde hayas subido los archivos) y guarda.
+6. Espera a que GitHub Pages publique la web y abre la URL HTTPS que muestra esa pantalla. En un repositorio de proyecto, normalmente la dirección termina en `/<nombre-del-repositorio>/`.
+
+La aplicación usa rutas relativas (`./`), por lo que está preparada para publicarse en un subdirectorio como GitHub Pages.
+
+## Instalar en Android
+
+1. Abre la URL HTTPS de GitHub Pages en **Google Chrome para Android**.
+2. Espera a que cargue una vez con conexión para que el Service Worker almacene los recursos.
+3. Abre el menú de Chrome (⋮) y elige **Instalar aplicación** o **Añadir a pantalla de inicio**. El texto exacto depende de la versión de Chrome.
+4. Abre GymTracker desde el icono instalado.
+5. Para comprobar offline, abre la app una vez conectada, cierra Chrome o activa el modo avión y vuelve a abrir GymTracker. La shell de la aplicación debe cargar y los datos guardados deben seguir disponibles.
+
+La instalación no crea una cuenta ni sincroniza datos entre dispositivos. Los datos pertenecen al almacenamiento del navegador de ese dispositivo y de esa URL/origen.
+
+## Actualizar sin perder históricos
+
+1. Antes de actualizar, exporta una copia JSON desde el menú de GymTracker.
+2. Sustituye en GitHub los archivos de la versión anterior por los de la nueva versión, conservando el mismo repositorio y la misma URL.
+3. Incrementa `CACHE_NAME` en `sw.js` para cada nueva versión publicada.
+4. Abre la app con conexión. Cuando detecte el nuevo Service Worker, pulsa **Actualizar** en el aviso de la aplicación o cierra y vuelve a abrir.
+5. IndexedDB es independiente de la caché del Service Worker. La actualización de recursos no borra deliberadamente los planes ni entrenamientos.
+
+No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0 usa la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
+
+## Copias de seguridad
+
+- Entra en el menú superior → **Exportar copia completa (JSON)**. Guarda el archivo fuera del móvil, por ejemplo en Drive o en un ordenador.
+- Para restaurar, abre el menú → **Importar copia de seguridad (JSON)** y selecciona el archivo. La aplicación valida formato y estructura y pide confirmación antes de sustituir todos los datos locales.
+- Los CSV permiten exportar por separado entrenamientos, series, peso y medidas para abrirlos en Excel.
+- Haz copias con regularidad y antes de actualizar, cambiar de navegador, limpiar datos o cambiar de dispositivo.
+
+## Pruebas incluidas
+
+- Las pruebas de lógica se ejecutan con `npm test` en un entorno con Node.js. Cubren fórmulas US Navy, volumen, media móvil, validación de copias JSON y protección básica de CSV.
+- `tests/indexeddb-smoke.html` permite comprobar en un navegador real la apertura de IndexedDB, lectura/escritura y borrado de registros temporales. Debe servirse desde el mismo origen de la aplicación (por ejemplo, `https://tuusuario.github.io/tu-repositorio/tests/indexeddb-smoke.html`). Solo crea y elimina registros identificados como prueba.
+
+## Funcionamiento y límites conocidos
+
+- La aplicación funciona sin conexión después de la primera carga online y la instalación de la caché del Service Worker.
+- Las alarmas de temporizador se procesan con la aplicación abierta. No se garantizan avisos fiables si Android suspende o cierra el navegador en segundo plano.
+- La vibración y el sonido dependen del navegador, permisos, modo de ahorro y restricciones de Android.
+- El almacenamiento es local y no se sincroniza. Aunque se solicita almacenamiento persistente desde Ajustes, el navegador/usuario conserva el control del almacenamiento; las copias externas son imprescindibles.
+- Los grupos de superserie/circuito permiten asignar nombre, rondas y descanso entre rondas, y se conservan en la configuración; en V1.0 no hay un director automático de rondas que alterne ejercicios ni contabilice cada vuelta como una unidad independiente.
+- El cálculo US Navy necesita medidas consistentes en centímetros: variante masculina (abdomen a nivel del ombligo, cuello y altura) o femenina (cintura, cadera, cuello y altura). Es una estimación antropométrica, no una medición directa.
+- Los gráficos son representaciones de los datos que hayas introducido; no se generan mediciones ni entrenamientos ficticios.
