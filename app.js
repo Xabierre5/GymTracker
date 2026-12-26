@@ -2,7 +2,7 @@ import { openDB, getAll, getById, put, remove, update, readAllStores, replaceAll
 import {
   APP_VERSION, BACKUP_FORMAT_VERSION, uid, nowISO, todayISO, num, round, fmt, fmtDate, fmtDateTime,
   fmtDuration, escapeHTML, navyBodyFat, workoutVolume, countWorkoutSets, averageMoving, validateBackup,
-  csvCell, toCSV, downloadBlob, lastCompletedExercise
+  csvCell, toCSV, downloadBlob, lastCompletedExercise, clamp
 } from './utils.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
