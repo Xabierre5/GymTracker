@@ -27,6 +27,7 @@ const state = {
 
 let timerInterval = null;
 let lastTimerBeepAt = 0;
+let workoutPersistQueue = Promise.resolve();
 
 const MODALITY_LABELS = {
   traditional: 'Tradicional', emom: 'EMOM', amrap: 'AMRAP', isometric: 'Isométrico',
@@ -141,7 +142,7 @@ function render() {
   if (state.tab === 'train') renderTrain();
   else if (state.tab === 'routines') renderRoutines();
   else renderEvolution();
-  if (state.activeWorkout?.timer && !state.activeWorkout.timer.paused) startTimerTicker();
+  if (state.activeWorkout) startTimerTicker();
   else stopTimerTicker();
 }
 
@@ -213,7 +214,7 @@ function buildWorkoutExercise(config, workouts) {
   const previous = lastCompletedExercise(workouts, config.exerciseId);
   const baseSets = (config.sets || []).map((set, index) => ({
     id: uid(), order: index,
-    reps: set.reps ?? '', weight: set.weight ?? '', rir: set.rir ?? '',
+    reps: set.reps ?? '', weight: set.weight ?? '',
     targetSeconds: set.targetSeconds ?? '', seconds: set.targetSeconds ?? '',
     done: false, note: ''
   }));
@@ -224,7 +225,6 @@ function buildWorkoutExercise(config, workouts) {
       if (old.reps !== undefined && old.reps !== null) baseSets[index].reps = old.reps;
       if (old.weight !== undefined && old.weight !== null) baseSets[index].weight = old.weight;
       if (old.seconds !== undefined && old.seconds !== null) baseSets[index].seconds = old.seconds;
-      if (old.rir !== undefined && old.rir !== null) baseSets[index].rir = old.rir;
     }
   }
   const previousParams = previous?.exercise?.result || previous?.exercise?.params || null;
@@ -241,10 +241,7 @@ function buildWorkoutExercise(config, workouts) {
     : previous.exercise.modality === 'isometric'
       ? previousDoneSets.map(set => `${set.seconds || set.targetSeconds} s · ${set.weight ?? 0} kg`).join(' · ')
       : Object.entries(previous.exercise.result || {}).filter(([key, value]) => key !== 'savedAt' && value !== '').slice(0, 4).map(([key, value]) => `${key}: ${value}`).join(' · ')) : '';
-  const previousComments = previous ? [
-    previous.exercise.comment ? `Ejercicio: ${previous.exercise.comment}` : '',
-    ...previousDoneSets.map((set, index) => set.note ? `Serie ${index + 1}: ${set.note}` : '')
-  ].filter(Boolean).join(' · ') : '';
+  const previousComments = previous?.exercise?.comment || '';
   return {
     id: uid(), configId: config.id, exerciseId: config.exerciseId,
     snapshot: structuredClone(config.snapshot || catalogExercise || { name: configExerciseName(config), modality: config.modality }),
@@ -290,16 +287,16 @@ function renderActiveWorkout() {
   app.innerHTML = `
     <div class="page-heading"><div><div class="eyebrow">ENTRENAMIENTO EN CURSO</div><h1>${escapeHTML(workout.sessionName)}</h1><p class="subtitle">${escapeHTML(workout.planName)} · iniciado ${fmtDateTime(workout.startedAt)}</p></div><span class="pill pill-green">EN CURSO</span></div>
     <div class="grid-3" style="margin-bottom:13px">
-      <div class="stat"><div class="stat-value">${fmtDuration(elapsedSec)}</div><div class="stat-label">Tiempo</div></div>
+      <div class="stat"><div class="stat-value" id="workout-elapsed">${fmtDuration(elapsedSec)}</div><div class="stat-label">Tiempo</div></div>
       <div class="stat"><div class="stat-value">${doneSets}/${totalSets}</div><div class="stat-label">Series realizadas</div></div>
       <div class="stat"><div class="stat-value">${completedExercises}/${workout.exercises.length}</div><div class="stat-label">Ejercicios listos</div></div>
     </div>
     ${workout.timer ? renderTimerPanel(workout.timer) : ''}
     ${workout.exercises.map((exercise, index) => renderWorkoutExercise(exercise, index)).join('')}
-    <section class="section card stack">
-      <div class="field"><label for="workout-notes">Comentarios del entrenamiento</label><textarea class="textarea" id="workout-notes" data-action="workout-note" placeholder="Sensaciones, molestias, observaciones…">${escapeHTML(workout.notes || '')}</textarea></div>
+    <section class="section card">
       <div class="grid-2"><button class="button button-secondary" data-action="save-and-exit">Guardar y salir</button><button class="button" data-action="finish-workout">Finalizar sesión</button></div>
-      <p class="tiny muted">Los cambios se guardan automáticamente. Puedes cerrar la aplicación y continuar este entrenamiento después.</p>
+      <button class="button button-danger button-block top-space" data-action="discard-workout">Descartar entrenamiento</button>
+      <p class="tiny muted">Los cambios se guardan automáticamente. Puedes guardar y salir para continuar después, o descartar la sesión para eliminarla por completo.</p>
     </section>`;
 }
 
@@ -316,15 +313,15 @@ function renderWorkoutExercise(exercise, index) {
   if (traditional) {
     const loadLabel = 'kg';
     content = `
-      <div class="set-header"><span>Serie</span><span>${modality === 'isometric' ? 'Segundos' : 'Reps'}</span><span>${loadLabel}</span><span>OK</span></div>
+      <div class="set-header"><span>Serie</span><span>${modality === 'isometric' ? 'Segundos' : 'Reps'}</span><span>${loadLabel}</span><span>OK</span><span></span></div>
       <div class="set-list">${exercise.sets.map((set, setIndex) => `
         <div class="set-row ${set.done ? 'done' : ''}" data-set-row="${set.id}">
           <span class="set-index">${setIndex + 1}</span>
-          <input class="input" type="number" min="0" step="${modality === 'isometric' ? 1 : 1}" inputmode="decimal" aria-label="${modality === 'isometric' ? 'Segundos' : 'Repeticiones'} serie ${setIndex + 1}" data-action="set-field" data-exercise-id="${exercise.id}" data-set-id="${set.id}" data-field="${modality === 'isometric' ? 'seconds' : 'reps'}" value="${escapeHTML(set[modality === 'isometric' ? 'seconds' : 'reps'] ?? '')}">
+          <input class="input" type="number" min="0" step="1" inputmode="decimal" aria-label="${modality === 'isometric' ? 'Segundos' : 'Repeticiones'} serie ${setIndex + 1}" data-action="set-field" data-exercise-id="${exercise.id}" data-set-id="${set.id}" data-field="${modality === 'isometric' ? 'seconds' : 'reps'}" value="${escapeHTML(set[modality === 'isometric' ? 'seconds' : 'reps'] ?? '')}">
           <input class="input" type="number" min="0" step="0.5" inputmode="decimal" aria-label="Carga kg serie ${setIndex + 1}" data-action="set-field" data-exercise-id="${exercise.id}" data-set-id="${set.id}" data-field="weight" value="${escapeHTML(set.weight ?? '')}">
           <button class="set-check" type="button" data-action="toggle-set" data-exercise-id="${exercise.id}" data-set-id="${set.id}" aria-label="${set.done ? 'Desmarcar' : 'Marcar'} serie ${setIndex + 1}">${set.done ? '✓' : '✓'}</button>
-        </div>
-        <div class="set-extra"><label class="field"><span class="field-label">RIR (opcional)</span><input class="input" type="number" min="0" max="10" step="1" inputmode="numeric" placeholder="—" data-action="set-field" data-exercise-id="${exercise.id}" data-set-id="${set.id}" data-field="rir" value="${escapeHTML(set.rir ?? '')}"></label><label class="field"><span class="field-label">Comentario de serie</span><input class="input" type="text" placeholder="Opcional" data-action="set-field" data-exercise-id="${exercise.id}" data-set-id="${set.id}" data-field="note" value="${escapeHTML(set.note || '')}"></label><button class="icon-action" type="button" data-action="remove-workout-set" data-exercise-id="${exercise.id}" data-set-id="${set.id}" aria-label="Eliminar serie">−</button></div>`).join('')}</div>
+          <button class="icon-action set-remove" type="button" data-action="remove-workout-set" data-exercise-id="${exercise.id}" data-set-id="${set.id}" aria-label="Eliminar serie ${setIndex + 1}">−</button>
+        </div>`).join('')}</div>
       <div class="set-actions"><button class="button button-quiet button-small" data-action="add-workout-set" data-exercise-id="${exercise.id}">＋ Añadir serie</button>${modality === 'isometric' ? `<button class="button button-secondary button-small" data-action="start-hold-timer" data-exercise-id="${exercise.id}">▶ Iniciar isométrico</button>` : ''}<span class="tiny muted">Descanso: ${exercise.restSec}s</span></div>`;
   } else if (modality === 'emom') {
     content = renderSpecialFields(exercise, [
@@ -355,9 +352,9 @@ function renderWorkoutExercise(exercise, index) {
       ${exercise.previousInfo ? `<div class="tiny muted top-space">Última vez (${fmtDate(exercise.previousInfo.date)}): ${escapeHTML(exercise.previousInfo.summary || 'Sesión registrada')} · ${escapeHTML(exercise.previousInfo.planName || '')}</div>${exercise.previousInfo.comments ? `<div class="progression-note top-space"><strong>Comentarios anteriores:</strong> ${escapeHTML(exercise.previousInfo.comments)}</div>` : ''}` : ''}
       ${exercise.notes ? `<p class="small muted top-space">${escapeHTML(exercise.notes)}</p>` : ''}
       ${content}
-      <div class="field top-space"><label>Comentario del ejercicio</label><textarea class="textarea" rows="2" placeholder="Técnica, sensaciones, molestias…" data-action="exercise-comment" data-exercise-id="${exercise.id}">${escapeHTML(exercise.comment || '')}</textarea></div>
       <div class="section-note top-space">Próxima sesión</div>
       <div class="progression-buttons top-space">${['SUBIR', 'MANTENER', 'BAJAR'].map(intent => `<button type="button" class="${exercise.progressionIntent === intent ? 'selected' : ''}" data-action="progression" data-exercise-id="${exercise.id}" data-intent="${intent}">${intent}</button>`).join('')}</div>
+      <div class="field top-space"><label>Comentario final del ejercicio</label><textarea class="textarea" rows="2" placeholder="Técnica, sensaciones, molestias…" data-action="exercise-comment" data-exercise-id="${exercise.id}">${escapeHTML(exercise.comment || '')}</textarea></div>
     </section>`;
 }
 
@@ -442,7 +439,7 @@ function renderHistory() {
       ${selectedExercise ? (series.length ? `<div class="section"><div class="grid-3"><div class="stat"><div class="stat-value">${fmt(Math.max(...series.map(item => item.weight)), 1)} kg</div><div class="stat-label">Carga máxima registrada</div></div><div class="stat"><div class="stat-value">${fmt(Math.max(...series.map(item => item.volume)), 0)}</div><div class="stat-label">Mayor volumen en sesión</div></div><div class="stat"><div class="stat-value">${series.length}</div><div class="stat-label">Sesiones con este ejercicio</div></div></div><div class="chart-wrap top-space"><canvas id="exercise-chart" aria-label="Evolución de carga máxima"></canvas></div><div class="chart-legend"><span><i class="legend-dot"></i>Carga máxima (kg)</span></div></div>` : `<p class="small muted top-space">No hay resultados tradicionales para este ejercicio todavía.</p>`) : `<p class="small muted top-space">Selecciona un ejercicio del catálogo para consultar su evolución entre planes.</p>`}
     </section>
     <section class="section"><div class="section-heading"><h2>Entrenamientos <span class="muted">(${workouts.length})</span></h2></div>
-      ${workouts.length ? `<div class="card">${workouts.map(workout => `<div class="history-row"><div class="history-row-main"><strong>${escapeHTML(workout.sessionName || 'Sesión')}</strong><span>${fmtDateTime(workout.startedAt)} · ${escapeHTML(workout.planName || 'Plan')} · ${countWorkoutSets(workout)} series</span></div><div class="text-right"><strong class="small">${fmt(workoutVolume(workout), 0)} kg</strong><span class="pill ${workout.status === 'completed' ? 'pill-green' : 'pill-orange'}">${workout.status === 'completed' ? 'Completo' : 'Parcial'}</span><button class="button button-quiet button-small top-space" data-action="workout-detail" data-id="${workout.id}">Ver</button></div></div>`).join('')}</div>` : `<div class="empty-state"><h3>Aún no hay entrenamientos</h3><p>Cuando registres una sesión, aparecerá aquí.</p></div>`}
+      ${workouts.length ? `<div class="card">${workouts.map(workout => `<div class="history-row"><div class="history-row-main"><strong>${escapeHTML(workout.sessionName || 'Sesión')}</strong><span>${fmtDateTime(workout.startedAt)} · ${escapeHTML(workout.planName || 'Plan')} · ${countWorkoutSets(workout)} series</span></div><div class="text-right"><strong class="small">${fmt(workoutVolume(workout), 0)} kg</strong><span class="pill ${workout.status === 'completed' ? 'pill-green' : 'pill-orange'}">${workout.status === 'completed' ? 'Completo' : 'Parcial'}</span><div class="row row-wrap top-space"><button class="button button-quiet button-small" data-action="workout-detail" data-id="${workout.id}">Ver</button><button class="button button-danger button-small" data-action="delete-workout" data-id="${workout.id}">Borrar</button></div></div></div>`).join('')}</div>` : `<div class="empty-state"><h3>Aún no hay entrenamientos</h3><p>Cuando registres una sesión, aparecerá aquí.</p></div>`}
     </section>`;
   if (selectedExercise && series.length) drawLineChart($('#exercise-chart'), [{ values: series.map(item => item.weight), color: '#2f8cff' }], series.map(item => fmtDate(item.date, { day: '2-digit', month: 'short' })));
 }
@@ -839,7 +836,7 @@ function collectSetsFromForm(data, modality) {
   }
   return [...indexes].sort((a, b) => a - b).map(index => ({
     id: uid(), [firstKey]: num(data.get(`set_${index}_${firstKey}`)) ?? '',
-    weight: num(data.get(`set_${index}_weight`)) ?? '', rir: ''
+    weight: num(data.get(`set_${index}_weight`)) ?? ''
   }));
 }
 
@@ -935,13 +932,16 @@ function removeConfigSet(index) {
 }
 
 async function persistActiveWorkout(renderAfter = false) {
-  if (!state.activeWorkout) return;
-  state.activeWorkout.updatedAt = nowISO();
-  await put('workouts', state.activeWorkout);
-  const index = state.workouts.findIndex(item => item.id === state.activeWorkout.id);
-  if (index >= 0) state.workouts[index] = state.activeWorkout;
-  else state.workouts.push(state.activeWorkout);
-  if (renderAfter) renderActiveWorkout();
+  const workout = state.activeWorkout;
+  if (!workout) return;
+  workout.updatedAt = nowISO();
+  const save = workoutPersistQueue.catch(() => {}).then(() => put('workouts', workout));
+  workoutPersistQueue = save;
+  await save;
+  const index = state.workouts.findIndex(item => item.id === workout.id);
+  if (index >= 0) state.workouts[index] = workout;
+  else state.workouts.push(workout);
+  if (renderAfter && state.activeWorkout?.id === workout.id) renderActiveWorkout();
 }
 
 function workoutExerciseById(id) {
@@ -1016,7 +1016,7 @@ async function addWorkoutSet(exerciseId) {
   if (!exercise || !['traditional', 'isometric'].includes(exercise.modality)) return;
   const previous = exercise.sets.at(-1) || {};
   exercise.sets.push({ id: uid(), order: exercise.sets.length, reps: previous.reps ?? '', weight: previous.weight ?? '',
-    seconds: previous.seconds ?? previous.targetSeconds ?? '', targetSeconds: previous.targetSeconds ?? '', rir: '', note: '', done: false });
+    seconds: previous.seconds ?? previous.targetSeconds ?? '', targetSeconds: previous.targetSeconds ?? '', done: false });
   await persistActiveWorkout(true);
 }
 
@@ -1110,7 +1110,7 @@ async function timerToggle() {
     timer.pausedAt = now;
   }
   await persistActiveWorkout(true);
-  if (!timer.paused) startTimerTicker(); else stopTimerTicker();
+  startTimerTicker();
 }
 
 async function timerReset() {
@@ -1163,7 +1163,7 @@ async function timerSkip() {
     if (exercise) exercise.timerCompleted = true;
   }
   state.activeWorkout.timer = null;
-  await persistActiveWorkout(true); stopTimerTicker();
+  await persistActiveWorkout(true);
 }
 
 function beepAndVibrate() {
@@ -1187,7 +1187,16 @@ function beepAndVibrate() {
 function startTimerTicker() {
   if (timerInterval) return;
   timerInterval = window.setInterval(async () => {
-    const timer = state.activeWorkout?.timer;
+    const workout = state.activeWorkout;
+    if (!workout) { stopTimerTicker(); return; }
+
+    const elapsedDisplay = $('#workout-elapsed');
+    if (elapsedDisplay) {
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - new Date(workout.startedAt).getTime()) / 1000));
+      elapsedDisplay.textContent = fmtDuration(elapsedSec);
+    }
+
+    const timer = workout.timer;
     if (!timer || timer.paused || timer.finished) return;
     const now = Date.now();
     const remaining = Math.max(0, Math.ceil((timer.endsAt - now) / 1000));
@@ -1206,9 +1215,9 @@ function startTimerTicker() {
     if (remaining <= 5 && remaining > 0 && remaining !== lastTimerBeepAt) lastTimerBeepAt = remaining;
     if (remaining === 0) {
       if (timer.type === 'rest') {
-        state.activeWorkout.timer = null;
+        workout.timer = null;
         await persistActiveWorkout(false);
-        stopTimerTicker(); beepAndVibrate(); toast('Descanso terminado. ¡A por la siguiente!', 'success');
+        beepAndVibrate(); toast('Descanso terminado. ¡A por la siguiente!', 'success');
         render();
       } else {
         timer.remainingSec = 0; timer.paused = true; timer.finished = true;
@@ -1219,9 +1228,8 @@ function startTimerTicker() {
         render();
       }
     }
-  }, 250);
+  }, 1000);
 }
-
 function stopTimerTicker() {
   if (timerInterval) window.clearInterval(timerInterval);
   timerInterval = null;
@@ -1255,6 +1263,44 @@ function openProgressionForm(exerciseId, intent) {
   if (!exercise) return;
   const suggested = intent === 'SUBIR' ? 'Subir carga o repeticiones en la próxima sesión.' : intent === 'BAJAR' ? 'Reducir carga en la próxima sesión.' : 'Mantener la carga e intentar mejorar la ejecución.';
   showModal(`Próxima sesión · ${intent}`, `<form id="progression-form" data-form="progression"><input type="hidden" name="exerciseId" value="${exerciseId}"><input type="hidden" name="intent" value="${intent}"><label class="field"><span>Indicación para cuando repitas este ejercicio</span><textarea class="textarea" name="note" rows="3" placeholder="Ej. Subir a 62,5 kg">${escapeHTML(exercise.progressionInstruction || suggested)}</textarea></label></form>`, `<button class="button button-quiet" data-action="close-modal" type="button">Cancelar</button><button class="button" type="submit" form="progression-form">Guardar indicación</button>`);
+}
+
+async function discardWorkout() {
+  const workout = state.activeWorkout;
+  if (!workout) return;
+  const ok = await confirmAction(
+    `Se descartará «${workout.sessionName}» y se eliminarán todos los datos de este entrenamiento. No aparecerá en el historial y no contará para la rotación de sesiones.`,
+    'Descartar entrenamiento'
+  );
+  if (!ok) return;
+
+  stopTimerTicker();
+  await workoutPersistQueue.catch(() => {});
+  await remove('workouts', workout.id);
+  state.workouts = state.workouts.filter(item => item.id !== workout.id);
+  state.activeWorkout = null;
+  state.tab = 'train';
+  $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.tab === 'train'));
+  closeModal();
+  render();
+  toast('Entrenamiento descartado. No se ha guardado en el historial.');
+}
+
+async function deleteWorkout(workoutId) {
+  const workout = state.workouts.find(item => item.id === workoutId);
+  if (!workout || workout.status === 'inProgress') return;
+  const ok = await confirmAction(
+    `Se borrará definitivamente el entrenamiento «${workout.sessionName || 'Sesión'}» del ${fmtDateTime(workout.startedAt)}. No se modificarán tus planes ni el catálogo de ejercicios.`,
+    'Borrar entrenamiento'
+  );
+  if (!ok) return;
+
+  await remove('workouts', workout.id);
+  state.workouts = state.workouts.filter(item => item.id !== workout.id);
+  closeModal();
+  if (state.tab === 'routines' && state.showHistory) renderHistory();
+  else render();
+  toast('Entrenamiento borrado del historial.');
 }
 
 async function finishWorkout(status) {
@@ -1298,7 +1344,6 @@ function renderWorkoutSummary(workout) {
   showModal('Entrenamiento guardado', `
     <div class="grid-2"><div class="stat"><div class="stat-value">${fmtDuration(workout.durationSec)}</div><div class="stat-label">Duración</div></div><div class="stat"><div class="stat-value">${countWorkoutSets(workout)}</div><div class="stat-label">Series realizadas</div></div><div class="stat"><div class="stat-value">${completedExercises}</div><div class="stat-label">Ejercicios con registro</div></div><div class="stat"><div class="stat-value">${fmt(volume, 0)} kg</div><div class="stat-label">Volumen tradicional</div></div></div>
     <div class="divider"></div><div class="details-list"><span>Fecha</span><span>${fmtDateTime(workout.startedAt)}</span><span>Plan</span><span>${escapeHTML(workout.planName)}</span><span>Sesión</span><span>${escapeHTML(workout.sessionName)}</span><span>Estado</span><span>${workout.status === 'completed' ? 'Completo' : 'Parcial'}</span>${previousVolume !== null ? `<span>Volumen anterior</span><span>${fmt(previousVolume, 0)} kg</span><span>Diferencia</span><span>${fmt(volume - previousVolume, 0)} kg</span>` : ''}</div>
-    ${workout.notes ? `<div class="divider"></div><p class="small muted">${escapeHTML(workout.notes)}</p>` : ''}
   `, `<button class="button button-quiet" data-action="close-modal" type="button">Cerrar</button><button class="button" data-action="go-history" type="button">Ver historial</button>`);
 }
 
@@ -1310,10 +1355,9 @@ function openWorkoutDetail(workoutId) {
     const result = exercise.modality === 'traditional' || exercise.modality === 'isometric' ?
       doneSets.map(set => `${exercise.modality === 'isometric' ? set.seconds + ' s' : set.reps + ' rep'} × ${set.weight || 0} kg`).join(' · ') :
       Object.entries(exercise.result || {}).filter(([key, value]) => key !== 'savedAt' && value !== '').map(([key, value]) => `${key}: ${value}`).join(' · ');
-    const setNotes = doneSets.filter(set => set.note).map((set, noteIndex) => `<span>Serie ${noteIndex + 1}: ${escapeHTML(set.note)}</span>`).join('');
-    return `<div class="history-row"><div class="history-row-main"><strong>${index + 1}. ${escapeHTML(exercise.snapshot?.name || 'Ejercicio')}</strong><span>${escapeHTML(MODALITY_LABELS[exercise.modality] || exercise.modality)} · ${escapeHTML(result || 'Sin resultado')}</span>${setNotes}${exercise.comment ? `<span>${escapeHTML(exercise.comment)}</span>` : ''}</div></div>`;
+    return `<div class="history-row"><div class="history-row-main"><strong>${index + 1}. ${escapeHTML(exercise.snapshot?.name || 'Ejercicio')}</strong><span>${escapeHTML(MODALITY_LABELS[exercise.modality] || exercise.modality)} · ${escapeHTML(result || 'Sin resultado')}</span>${exercise.comment ? `<span>${escapeHTML(exercise.comment)}</span>` : ''}</div></div>`;
   }).join('');
-  showModal('Detalle del entrenamiento', `<div class="details-list"><span>Fecha</span><span>${fmtDateTime(workout.startedAt)}</span><span>Duración</span><span>${fmtDuration(workout.durationSec)}</span><span>Plan</span><span>${escapeHTML(workout.planName)}</span><span>Sesión</span><span>${escapeHTML(workout.sessionName)}</span><span>Volumen</span><span>${fmt(workoutVolume(workout), 0)} kg</span></div><div class="divider"></div>${items}${workout.notes ? `<div class="divider"></div><p class="small muted">${escapeHTML(workout.notes)}</p>` : ''}`, `<button class="button button-quiet" data-action="close-modal" type="button">Cerrar</button>`);
+  showModal('Detalle del entrenamiento', `<div class="details-list"><span>Fecha</span><span>${fmtDateTime(workout.startedAt)}</span><span>Duración</span><span>${fmtDuration(workout.durationSec)}</span><span>Plan</span><span>${escapeHTML(workout.planName)}</span><span>Sesión</span><span>${escapeHTML(workout.sessionName)}</span><span>Volumen</span><span>${fmt(workoutVolume(workout), 0)} kg</span></div><div class="divider"></div>${items}`, `<button class="button button-quiet" data-action="close-modal" type="button">Cerrar</button><button class="button button-danger" data-action="delete-workout" data-id="${workout.id}" type="button">Borrar entrenamiento</button>`);
 }
 
 async function openSettings() {
@@ -1369,7 +1413,7 @@ function exportCSV(format) {
       { label: 'Fecha inicio', value: row => row.startedAt }, { label: 'Fecha fin', value: row => row.endedAt },
       { label: 'Plan', value: 'planName' }, { label: 'Sesión', value: 'sessionName' }, { label: 'Estado', value: 'status' },
       { label: 'Duración s', value: 'durationSec' }, { label: 'Series realizadas', value: countWorkoutSets },
-      { label: 'Volumen kg', value: workoutVolume }, { label: 'Comentarios', value: 'notes' }
+      { label: 'Volumen kg', value: workoutVolume }
     ]; filename = 'GymTracker_entrenamientos.csv';
   } else if (format === 'sets') {
     rows = state.workouts.flatMap(workout => (workout.exercises || []).flatMap(exercise => {
@@ -1377,18 +1421,18 @@ function exportCSV(format) {
       if (completedSets.length) return completedSets.map(set => ({
         date: workout.startedAt, plan: workout.planName, session: workout.sessionName, exercise: exercise.snapshot?.name || '',
         modality: exercise.modality, set: (set.order ?? 0) + 1, reps: set.reps, seconds: set.seconds, weight: set.weight,
-        rir: set.rir, note: set.note, rounds: '', extraReps: '', durationSec: '', distanceKm: '', speed: '', pace: '', resistance: '', workoutStatus: workout.status
+        exerciseComment: exercise.comment || '', rounds: '', extraReps: '', durationSec: '', distanceKm: '', speed: '', pace: '', resistance: '', workoutStatus: workout.status
       }));
       if (exercise.result) return [{
         date: workout.startedAt, plan: workout.planName, session: workout.sessionName, exercise: exercise.snapshot?.name || '',
         modality: exercise.modality, set: 'resultado', reps: exercise.result.targetReps ?? exercise.result.actualReps ?? '', seconds: exercise.result.actualSeconds ?? '',
-        weight: exercise.result.weight ?? '', rir: '', note: exercise.comment || '', rounds: exercise.result.roundsDone ?? '', extraReps: exercise.result.extraReps ?? '',
+        weight: exercise.result.weight ?? '', exerciseComment: exercise.comment || '', rounds: exercise.result.roundsDone ?? '', extraReps: exercise.result.extraReps ?? '',
         durationSec: exercise.result.durationSec ?? '', distanceKm: exercise.result.distanceKm ?? exercise.result.actualDistanceKm ?? '',
         speed: exercise.result.speed ?? '', pace: exercise.result.pace ?? '', resistance: exercise.result.resistance ?? '', workoutStatus: workout.status
       }];
       return [];
     }));
-    columns = ['date', 'plan', 'session', 'exercise', 'modality', 'set', 'reps', 'seconds', 'weight', 'rir', 'note', 'rounds', 'extraReps', 'durationSec', 'distanceKm', 'speed', 'pace', 'resistance', 'workoutStatus'].map(key => ({ label: key, value: key }));
+    columns = ['date', 'plan', 'session', 'exercise', 'modality', 'set', 'reps', 'seconds', 'weight', 'exerciseComment', 'rounds', 'extraReps', 'durationSec', 'distanceKm', 'speed', 'pace', 'resistance', 'workoutStatus'].map(key => ({ label: key, value: key }));
     filename = 'GymTracker_series.csv';
   } else if (format === 'weight') {
     rows = state.measurements.filter(item => num(item.weight) !== null).sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -1550,6 +1594,7 @@ async function handleAppClick(event) {
       case 'save-and-exit':
         await persistActiveWorkout(false); state.tab = 'routines'; state.showHistory = false;
         $$('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.tab === 'routines')); render(); toast('Entrenamiento guardado. Puedes reanudarlo desde Entrenar.'); break;
+      case 'discard-workout': await discardWorkout(); break;
       case 'finish-workout': openFinishDialog(); break;
       case 'finish-complete': await finishWorkout('completed'); break;
       case 'finish-partial': await finishWorkout('partial'); break;
@@ -1582,6 +1627,7 @@ async function handleAppClick(event) {
         break;
       }
       case 'workout-detail': openWorkoutDetail(id); break;
+      case 'delete-workout': await deleteWorkout(id); break;
       case 'measurement-detail': showMeasurementDetail(id); break;
       case 'weight-range': state.evolutionRange = button.dataset.range; renderEvolution(); break;
       case 'export-json': await exportBackup(); break;
@@ -1624,9 +1670,6 @@ async function handleAppChange(event) {
     }
     if (target.dataset.action === 'exercise-comment') {
       await updateExerciseComment(target.dataset.exerciseId, target.value); return;
-    }
-    if (target.dataset.action === 'workout-note' && state.activeWorkout) {
-      state.activeWorkout.notes = target.value; await persistActiveWorkout(false); return;
     }
   } catch (error) {
     console.error(error); toast(error.message || 'No se pudo guardar el cambio.', 'error');

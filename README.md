@@ -1,6 +1,14 @@
-# GymTracker V1.0
+# GymTracker V1.0.2
 
 PWA personal para organizar rutinas, registrar sesiones y seguir medidas corporales. No usa cuentas, publicidad, backend, CDN ni bibliotecas externas. Los datos se guardan en IndexedDB del navegador.
+
+## Cambios de la versión 1.0.2
+
+- Durante una sesión se puede **Descartar entrenamiento**; tras confirmarlo, desaparece del historial y no altera la rotación de sesiones.
+- Los entrenamientos completados o parciales se pueden borrar desde el historial o desde su detalle, siempre con confirmación.
+- En las series solo se registran repeticiones/segundos, carga y si se han completado. Se mantiene un único comentario final por ejercicio; se eliminan de la interfaz los comentarios generales y los de cada serie.
+- El tiempo total del entrenamiento se actualiza en pantalla cada segundo, sin depender de que haya un temporizador de descanso o de protocolo activo.
+- Se conserva el mismo esquema IndexedDB. La actualización no borra planes, ejercicios, entrenamientos ni medidas ya guardados.
 
 ## Contenido
 
@@ -12,7 +20,7 @@ PWA personal para organizar rutinas, registrar sesiones y seguir medidas corpora
 
 ## Publicar en GitHub Pages
 
-1. Descomprime `GymTracker_V1.0.zip`.
+1. Descomprime `GymTracker_V1.0.2.zip`.
 2. Crea un repositorio en GitHub (puede ser privado o público según tu plan y configuración de Pages).
 3. Sube **el contenido de esta carpeta**, no la carpeta contenedora adicional: `index.html`, `app.js`, `db.js`, `utils.js`, `styles.css`, `manifest.webmanifest`, `sw.js`, `assets/` y `tests/`.
 4. En el repositorio, abre **Settings → Pages**.
@@ -39,7 +47,7 @@ La instalación no crea una cuenta ni sincroniza datos entre dispositivos. Los d
 4. Abre la app con conexión. Cuando detecte el nuevo Service Worker, pulsa **Actualizar** en el aviso de la aplicación o cierra y vuelve a abrir.
 5. IndexedDB es independiente de la caché del Service Worker. La actualización de recursos no borra deliberadamente los planes ni entrenamientos.
 
-No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0 usa la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
+No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.2 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
 
 ## Copias de seguridad
 
@@ -59,6 +67,6 @@ No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chr
 - Las alarmas de temporizador se procesan con la aplicación abierta. No se garantizan avisos fiables si Android suspende o cierra el navegador en segundo plano.
 - La vibración y el sonido dependen del navegador, permisos, modo de ahorro y restricciones de Android.
 - El almacenamiento es local y no se sincroniza. Aunque se solicita almacenamiento persistente desde Ajustes, el navegador/usuario conserva el control del almacenamiento; las copias externas son imprescindibles.
-- Los grupos de superserie/circuito permiten asignar nombre, rondas y descanso entre rondas, y se conservan en la configuración; en V1.0 no hay un director automático de rondas que alterne ejercicios ni contabilice cada vuelta como una unidad independiente.
+- Los grupos de superserie/circuito permiten asignar nombre, rondas y descanso entre rondas, y se conservan en la configuración; en V1.0.2 no hay un director automático de rondas que alterne ejercicios ni contabilice cada vuelta como una unidad independiente.
 - El cálculo US Navy necesita medidas consistentes en centímetros: variante masculina (abdomen a nivel del ombligo, cuello y altura) o femenina (cintura, cadera, cuello y altura). Es una estimación antropométrica, no una medición directa.
 - Los gráficos son representaciones de los datos que hayas introducido; no se generan mediciones ni entrenamientos ficticios.
