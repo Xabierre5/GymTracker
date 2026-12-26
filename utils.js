@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.0.2';
+export const APP_VERSION = '1.0.3';
 export const BACKUP_FORMAT_VERSION = 1;
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
@@ -50,18 +50,24 @@ export function navyBodyFat({ sex = 'male', heightCm, waistCm, neckCm, hipCm = n
 
 export function workoutVolume(workout) {
   return (workout.exercises || []).reduce((total, exercise) => {
-    if (exercise.modality !== 'traditional') return total;
-    return total + (exercise.sets || []).reduce((sum, set) => {
-      if (!set.done) return sum;
-      const reps = num(set.reps);
-      const weight = num(set.weight);
-      return sum + (reps !== null && weight !== null ? reps * weight : 0);
+    const segments = [...(exercise.alternativeAttempts || []), exercise];
+    return total + segments.reduce((segmentTotal, segment) => {
+      if (segment.modality !== 'traditional') return segmentTotal;
+      return segmentTotal + (segment.sets || []).reduce((sum, set) => {
+        if (!set.done) return sum;
+        const reps = num(set.reps);
+        const weight = num(set.weight);
+        return sum + (reps !== null && weight !== null ? reps * weight : 0);
+      }, 0);
     }, 0);
   }, 0);
 }
 
 export function countWorkoutSets(workout) {
-  return (workout.exercises || []).reduce((sum, exercise) => sum + (exercise.sets || []).filter(set => set.done).length, 0);
+  return (workout.exercises || []).reduce((sum, exercise) => {
+    const segments = [...(exercise.alternativeAttempts || []), exercise];
+    return sum + segments.reduce((segmentSum, segment) => segmentSum + (segment.sets || []).filter(set => set.done).length, 0);
+  }, 0);
 }
 
 export function averageMoving(values, windowDays = 7) {
@@ -106,6 +112,7 @@ export function validateBackup(backup) {
         if (!config || !safeId(config.id) || !safeId(config.exerciseId) || !allowedModalities.includes(config.modality)) throw new Error('Hay una configuración de ejercicio no válida.');
         validateArray(config.sets, `series de la configuración ${config.id}`);
         if (config.sets.some(set => !set || !safeId(set.id))) throw new Error('Hay una serie de rutina con identificador no válido.');
+        if (config.alternativeExerciseIds !== undefined && (!Array.isArray(config.alternativeExerciseIds) || config.alternativeExerciseIds.some(id => !safeId(id) || id === config.exerciseId))) throw new Error('Hay una alternativa de ejercicio con identificador no válido.');
       }
     }
   }
@@ -116,6 +123,16 @@ export function validateBackup(backup) {
       if (!exercise || !safeId(exercise.id) || !safeId(exercise.exerciseId) || !safeId(exercise.configId) || !allowedModalities.includes(exercise.modality)) throw new Error('Hay un registro de ejercicio no válido.');
       validateArray(exercise.sets, `series del ejercicio ${exercise.id}`);
       if (exercise.sets.some(set => !set || !safeId(set.id))) throw new Error('Hay una serie histórica con identificador no válido.');
+      if (exercise.plannedExerciseId !== undefined && !safeId(exercise.plannedExerciseId)) throw new Error('El ejercicio previsto tiene un identificador no válido.');
+      if (exercise.alternativeOptions !== undefined && (!Array.isArray(exercise.alternativeOptions) || exercise.alternativeOptions.some(option => !option || !safeId(option.id) || typeof option.name !== 'string' || !allowedModalities.includes(option.modality)))) throw new Error('Hay una opción alternativa no válida en el entrenamiento.');
+      if (exercise.alternativeAttempts !== undefined) {
+        validateArray(exercise.alternativeAttempts, `tramos anteriores del ejercicio ${exercise.id}`);
+        for (const attempt of exercise.alternativeAttempts) {
+          if (!attempt || !safeId(attempt.exerciseId) || !allowedModalities.includes(attempt.modality)) throw new Error('Hay un tramo anterior de ejercicio no válido.');
+          validateArray(attempt.sets, `series del tramo anterior ${attempt.exerciseId}`);
+          if (attempt.sets.some(set => !set || !safeId(set.id))) throw new Error('Hay una serie de un tramo anterior con identificador no válido.');
+        }
+      }
     }
   }
   for (const measurement of backup.data.measurements) {
@@ -159,8 +176,11 @@ export function lastCompletedExercise(workouts, exerciseId, beforeDate = null) {
     .filter(workout => workout.status === 'completed' && (!beforeDate || workout.startedAt < beforeDate))
     .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
   for (const workout of eligible) {
-    const match = (workout.exercises || []).find(item => item.exerciseId === exerciseId);
-    if (match) return { workout, exercise: match };
+    for (const item of (workout.exercises || [])) {
+      const segments = [...(item.alternativeAttempts || []), item].reverse();
+      const match = segments.find(segment => segment.exerciseId === exerciseId);
+      if (match) return { workout, exercise: match };
+    }
   }
   return null;
 }

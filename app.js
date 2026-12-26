@@ -212,12 +212,13 @@ function renderRecentWorkouts(limit = 3) {
 
 function buildWorkoutExercise(config, workouts) {
   const previous = lastCompletedExercise(workouts, config.exerciseId);
-  const baseSets = (config.sets || []).map((set, index) => ({
+  const configuredSets = (config.sets || []).map((set, index) => ({
     id: uid(), order: index,
     reps: set.reps ?? '', weight: set.weight ?? '',
     targetSeconds: set.targetSeconds ?? '', seconds: set.targetSeconds ?? '',
     done: false, note: ''
   }));
+  const baseSets = structuredClone(configuredSets);
   if (previous?.exercise?.sets?.length) {
     const oldSets = previous.exercise.sets.filter(set => set.done);
     for (let index = 0; index < Math.min(baseSets.length, oldSets.length); index++) {
@@ -242,16 +243,24 @@ function buildWorkoutExercise(config, workouts) {
       ? previousDoneSets.map(set => `${set.seconds || set.targetSeconds} s · ${set.weight ?? 0} kg`).join(' · ')
       : Object.entries(previous.exercise.result || {}).filter(([key, value]) => key !== 'savedAt' && value !== '').slice(0, 4).map(([key, value]) => `${key}: ${value}`).join(' · ')) : '';
   const previousComments = previous?.exercise?.comment || '';
+  const plannedSnapshot = structuredClone(config.snapshot || catalogExercise || { name: configExerciseName(config), modality: config.modality });
+  const optionIds = [...new Set([config.exerciseId, ...(config.alternativeExerciseIds || [])])];
+  const alternativeOptions = optionIds.map(id => {
+    const item = state.exercises.find(exercise => exercise.id === id);
+    return item && item.modality === config.modality ? { id: item.id, name: item.name, modality: item.modality } : null;
+  }).filter(Boolean);
   return {
     id: uid(), configId: config.id, exerciseId: config.exerciseId,
-    snapshot: structuredClone(config.snapshot || catalogExercise || { name: configExerciseName(config), modality: config.modality }),
+    plannedExerciseId: config.exerciseId, plannedSnapshot,
+    alternativeOptions, alternativeAttempts: [],
+    snapshot: plannedSnapshot,
     modality: config.modality, restSec: config.restSec || 90,
     notes: config.notes || '', groupName: config.groupName || '', groupRounds: config.groupRounds || 1,
     groupRestSec: config.groupRestSec || 0,
     progressionInstruction: config.progressionInstruction || catalogExercise?.progressionInstruction || '',
     progressionIntent: config.progressionIntent || catalogExercise?.progressionIntent || '',
     previousInfo: previous ? { date: previous.workout.startedAt, planName: previous.workout.planName, sessionName: previous.workout.sessionName, summary: previousSummary, comments: previousComments } : null,
-    sets: baseSets, params,
+    sets: baseSets, templateSets: structuredClone(baseSets), params, templateParams: structuredClone(params),
     result: null, comment: '', started: false
   };
 }
@@ -281,7 +290,7 @@ function renderActiveWorkout() {
   const workout = state.activeWorkout;
   if (!workout) return renderTrain();
   const elapsedSec = Math.max(0, Math.floor((Date.now() - new Date(workout.startedAt).getTime()) / 1000));
-  const totalSets = workout.exercises.reduce((sum, exercise) => sum + (exercise.sets || []).length, 0);
+  const totalSets = workout.exercises.reduce((sum, exercise) => sum + (exercise.sets || []).length + (exercise.alternativeAttempts || []).reduce((part, attempt) => part + (attempt.sets || []).length, 0), 0);
   const doneSets = countWorkoutSets(workout);
   const completedExercises = workout.exercises.filter(exercise => exercise.modality === 'emom' || exercise.modality === 'amrap' || exercise.modality === 'timed' || exercise.modality === 'cardio' ? !!exercise.result : (exercise.sets || []).length > 0 && exercise.sets.every(set => set.done)).length;
   app.innerHTML = `
@@ -309,6 +318,13 @@ function renderWorkoutExercise(exercise, index) {
     (MODALITY_LABELS[modality] || modality);
   const instruction = exercise.progressionInstruction ? `<div class="progression-note"><strong>Para hoy:</strong> ${escapeHTML(exercise.progressionInstruction)}</div>` : '';
   const group = exercise.groupName ? `<span class="pill pill-blue">${escapeHTML(exercise.groupName)} · ${exercise.groupRounds || 1} rondas${exercise.groupRestSec ? ` · ${exercise.groupRestSec}s entre rondas` : ''}</span>` : '';
+  const isAlternative = exercise.exerciseId !== exercise.plannedExerciseId;
+  const alternativeControl = (exercise.alternativeOptions || []).length > 1 ? `<div class="set-actions"><button class="button button-quiet button-small" type="button" data-action="change-workout-exercise" data-exercise-id="${exercise.id}">↔ Cambiar ejercicio</button>${isAlternative ? `<span class="pill pill-blue">Alternativa · previsto: ${escapeHTML(exercise.plannedSnapshot?.name || 'Ejercicio')}</span>` : ''}</div>` : '';
+  const previousAttempts = (exercise.alternativeAttempts || []).map(attempt => {
+    const done = (attempt.sets || []).filter(set => set.done);
+    const summary = attempt.summary || (attempt.modality === 'traditional' ? done.map(set => `${set.reps} × ${set.weight ?? 0} kg`).join(' · ') : attempt.modality === 'isometric' ? done.map(set => `${set.seconds || set.targetSeconds} s`).join(' · ') : 'registro parcial');
+    return `<div class="tiny muted top-space">Antes del cambio: ${escapeHTML(attempt.snapshot?.name || 'Ejercicio')} · ${escapeHTML(summary || 'sin series marcadas')}</div>`;
+  }).join('');
   let content = '';
   if (traditional) {
     const loadLabel = 'kg';
@@ -348,6 +364,8 @@ function renderWorkoutExercise(exercise, index) {
         <div class="exercise-title"><h3>${escapeHTML(title)}</h3><p>${escapeHTML(targetText)} ${group ? `· ${group}` : ''}</p></div>
         <div class="exercise-tools">${completedBadge}<button class="icon-action" type="button" data-action="exercise-menu" data-exercise-id="${exercise.id}" aria-label="Opciones del ejercicio">···</button></div>
       </div>
+      ${alternativeControl}
+      ${previousAttempts}
       ${instruction}
       ${exercise.previousInfo ? `<div class="tiny muted top-space">Última vez (${fmtDate(exercise.previousInfo.date)}): ${escapeHTML(exercise.previousInfo.summary || 'Sesión registrada')} · ${escapeHTML(exercise.previousInfo.planName || '')}</div>${exercise.previousInfo.comments ? `<div class="progression-note top-space"><strong>Comentarios anteriores:</strong> ${escapeHTML(exercise.previousInfo.comments)}</div>` : ''}` : ''}
       ${exercise.notes ? `<p class="small muted top-space">${escapeHTML(exercise.notes)}</p>` : ''}
@@ -356,6 +374,73 @@ function renderWorkoutExercise(exercise, index) {
       <div class="progression-buttons top-space">${['SUBIR', 'MANTENER', 'BAJAR'].map(intent => `<button type="button" class="${exercise.progressionIntent === intent ? 'selected' : ''}" data-action="progression" data-exercise-id="${exercise.id}" data-intent="${intent}">${intent}</button>`).join('')}</div>
       <div class="field top-space"><label>Comentario final del ejercicio</label><textarea class="textarea" rows="2" placeholder="Técnica, sensaciones, molestias…" data-action="exercise-comment" data-exercise-id="${exercise.id}">${escapeHTML(exercise.comment || '')}</textarea></div>
     </section>`;
+}
+
+function openWorkoutAlternatives(exerciseId) {
+  const exercise = workoutExerciseById(exerciseId);
+  if (!exercise) return;
+  const choices = (exercise.alternativeOptions || []).filter(item => item.id !== exercise.exerciseId);
+  if (!choices.length) { toast('Este ejercicio no tiene alternativas configuradas.', 'error'); return; }
+  showModal('Cambiar ejercicio', `<p class="small muted">Elige qué ejercicio vas a realizar en lugar de <strong>${escapeHTML(exercise.snapshot?.name || 'el ejercicio actual')}</strong>. Se mantiene el número de series y el tipo de registro.</p><div class="stack top-space">${choices.map(item => `<button class="button button-secondary button-block" type="button" data-action="select-workout-alternative" data-exercise-id="${exercise.id}" data-alternative-id="${item.id}">${escapeHTML(item.name)}${item.id === exercise.plannedExerciseId ? ' · Ejercicio previsto' : ''}</button>`).join('')}</div>`, `<button class="button button-quiet" type="button" data-action="close-modal">Cancelar</button>`);
+}
+
+function hasWorkoutExerciseEntries(exercise) {
+  const hasSetChanges = (exercise.sets || []).length !== (exercise.templateSets || []).length || (exercise.sets || []).some((set, index) => {
+    const baseline = exercise.templateSets?.[index] || {};
+    return set.done || ['reps', 'seconds', 'weight'].some(key => String(set[key] ?? '') !== String(baseline[key] ?? ''));
+  });
+  const hasParamChanges = Object.entries(exercise.params || {}).some(([key, value]) => String(value ?? '') !== String(exercise.templateParams?.[key] ?? ''));
+  return hasSetChanges || hasParamChanges || !!exercise.result || !!exercise.timerCompleted || !!exercise.started || !!String(exercise.comment || '').trim();
+}
+
+function summarizeAttempt(exercise) {
+  const entered = (exercise.sets || []).filter(set => set.done || ['reps', 'seconds', 'weight'].some(key => set[key] !== '' && set[key] !== null && set[key] !== undefined));
+  const summary = exercise.modality === 'traditional' ? entered.map(set => `${set.reps || '—'} × ${set.weight ?? 0} kg${set.done ? ' ✓' : ''}`).join(' · ')
+    : exercise.modality === 'isometric' ? entered.map(set => `${set.seconds || set.targetSeconds || '—'} s · ${set.weight ?? 0} kg${set.done ? ' ✓' : ''}`).join(' · ')
+    : Object.entries(exercise.result || {}).filter(([key, value]) => key !== 'savedAt' && value !== '').slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ') || Object.entries(exercise.params || {}).filter(([key, value]) => value !== '' && value !== null && value !== undefined && String(value) !== String(exercise.templateParams?.[key] ?? '')).slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ');
+  return {
+    exerciseId: exercise.exerciseId, snapshot: structuredClone(exercise.snapshot || {}), modality: exercise.modality,
+    sets: structuredClone(exercise.sets || []), params: structuredClone(exercise.params || {}),
+    result: structuredClone(exercise.result || null), comment: exercise.comment || '', summary
+  };
+}
+
+async function switchWorkoutExercise(exerciseId, alternativeId) {
+  const exercise = workoutExerciseById(exerciseId);
+  const target = state.exercises.find(item => item.id === alternativeId);
+  if (!exercise || !target || target.modality !== exercise.modality) return;
+  if (target.id === exercise.exerciseId) { closeModal(); return; }
+  const hasEntries = hasWorkoutExerciseEntries(exercise);
+  if (hasEntries) {
+    const ok = await confirmAction(
+      `Ya hay datos registrados en «${exercise.snapshot?.name || 'el ejercicio actual'}». Se conservarán como un tramo independiente del entrenamiento y podrás continuar con «${target.name}». ¿Cambiar?`,
+      'Guardar y cambiar'
+    );
+    if (!ok) return;
+  }
+  const attempts = [...(exercise.alternativeAttempts || [])];
+  if (hasEntries) attempts.push(summarizeAttempt(exercise));
+  const config = {
+    id: exercise.configId, exerciseId: target.id, snapshot: { id: target.id, name: target.name, modality: target.modality },
+    modality: target.modality, sets: structuredClone(exercise.templateSets || exercise.sets || []),
+    params: structuredClone(exercise.templateParams || exercise.params || {}), restSec: exercise.restSec,
+    notes: exercise.notes, groupName: exercise.groupName, groupRounds: exercise.groupRounds,
+    groupRestSec: exercise.groupRestSec, alternativeExerciseIds: (exercise.alternativeOptions || []).filter(item => item.id !== target.id).map(item => item.id)
+  };
+  const replacement = buildWorkoutExercise(config, state.workouts);
+  replacement.id = exercise.id;
+  replacement.configId = exercise.configId;
+  replacement.plannedExerciseId = exercise.plannedExerciseId || exercise.exerciseId;
+  replacement.plannedSnapshot = structuredClone(exercise.plannedSnapshot || exercise.snapshot);
+  replacement.alternativeOptions = structuredClone(exercise.alternativeOptions || []);
+  replacement.alternativeAttempts = attempts;
+  replacement.usedAlternative = replacement.exerciseId !== replacement.plannedExerciseId;
+  if (state.activeWorkout.timer?.exerciseId === exercise.id) state.activeWorkout.timer = null;
+  const index = state.activeWorkout.exercises.findIndex(item => item.id === exercise.id);
+  state.activeWorkout.exercises[index] = replacement;
+  closeModal();
+  await persistActiveWorkout(true);
+  toast(`Ejercicio cambiado a ${target.name}.`);
 }
 
 function renderSpecialFields(exercise, fields) {
@@ -403,7 +488,7 @@ function renderPlanDetail(plan) {
       ${sessions.length ? sessions.map((session, index) => `
         <div class="card">
           <div class="card-title-row"><div class="grow"><h3>${escapeHTML(session.name)}</h3><span class="tiny muted">${session.exercises?.length || 0} ejercicios</span></div><div class="row"><button class="icon-action" data-action="move-session" data-plan-id="${plan.id}" data-session-id="${session.id}" data-direction="-1" ${index === 0 ? 'disabled' : ''} title="Subir">↑</button><button class="icon-action" data-action="move-session" data-plan-id="${plan.id}" data-session-id="${session.id}" data-direction="1" ${index === sessions.length - 1 ? 'disabled' : ''} title="Bajar">↓</button><button class="icon-action" data-action="edit-session" data-plan-id="${plan.id}" data-session-id="${session.id}" title="Renombrar">✎</button></div></div>
-          <div class="stack top-space">${(session.exercises || []).map((exercise, exerciseIndex) => `<div class="exercise-row"><div class="exercise-number">${exerciseIndex + 1}</div><div class="exercise-row-main"><strong>${escapeHTML(configExerciseName(exercise))}</strong><span>${escapeHTML(MODALITY_LABELS[exercise.modality] || exercise.modality)} · ${configTargetSummary(exercise)}${exercise.groupName ? ` · Grupo ${escapeHTML(exercise.groupName)}` : ''}</span></div><div class="row"><button class="icon-action" data-action="edit-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" title="Editar">✎</button><button class="icon-action" data-action="move-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" data-direction="-1" title="Subir">↑</button><button class="icon-action" data-action="move-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" data-direction="1" title="Bajar">↓</button><button class="icon-action" data-action="remove-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" title="Eliminar">×</button></div></div>`).join('') || `<p class="small muted">Aún no hay ejercicios en esta sesión.</p>`}</div>
+          <div class="stack top-space">${(session.exercises || []).map((exercise, exerciseIndex) => `<div class="exercise-row"><div class="exercise-number">${exerciseIndex + 1}</div><div class="exercise-row-main"><strong>${escapeHTML(configExerciseName(exercise))}</strong><span>${escapeHTML(MODALITY_LABELS[exercise.modality] || exercise.modality)} · ${configTargetSummary(exercise)}${exercise.groupName ? ` · Grupo ${escapeHTML(exercise.groupName)}` : ''}${configAlternativeNames(exercise).length ? ` · Alternativas: ${escapeHTML(configAlternativeNames(exercise).join(', '))}` : ''}</span></div><div class="row"><button class="icon-action" data-action="edit-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" title="Editar">✎</button><button class="icon-action" data-action="move-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" data-direction="-1" title="Subir">↑</button><button class="icon-action" data-action="move-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" data-direction="1" title="Bajar">↓</button><button class="icon-action" data-action="remove-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}" data-config-id="${exercise.id}" title="Eliminar">×</button></div></div>`).join('') || `<p class="small muted">Aún no hay ejercicios en esta sesión.</p>`}</div>
           <div class="row row-wrap top-space"><button class="button button-secondary button-small" data-action="add-exercise" data-plan-id="${plan.id}" data-session-id="${session.id}">＋ Añadir ejercicio</button><button class="button button-quiet button-small" data-action="duplicate-session" data-plan-id="${plan.id}" data-session-id="${session.id}">Duplicar sesión</button><button class="button button-quiet button-small" data-action="delete-session" data-plan-id="${plan.id}" data-session-id="${session.id}">Eliminar sesión</button></div>
         </div>`).join('') : `<div class="empty-state"><h3>Este plan aún no tiene sesiones</h3><p>Añade sesiones como Día A, Tren superior, Fuerza… Puedes crear tantas como necesites.</p><button class="button" data-action="create-session" data-plan-id="${plan.id}">Crear primera sesión</button></div>`}
     </section>`;
@@ -416,10 +501,10 @@ function renderHistory() {
   let series = [];
   if (selectedExercise) {
     for (const workout of workouts) {
-      const exercise = (workout.exercises || []).find(item => item.exerciseId === selectedExercise.id);
-      if (!exercise) continue;
-      if (exercise.modality === 'traditional') {
-        const doneSets = (exercise.sets || []).filter(set => set.done);
+      const segments = (workout.exercises || []).flatMap(item => [...(item.alternativeAttempts || []), item]).filter(item => item.exerciseId === selectedExercise.id);
+      if (!segments.length) continue;
+      if (segments.some(item => item.modality === 'traditional')) {
+        const doneSets = segments.flatMap(item => item.modality === 'traditional' ? (item.sets || []).filter(set => set.done) : []);
         const bestWeight = doneSets.reduce((max, set) => Math.max(max, num(set.weight) || 0), 0);
         const totalVolume = doneSets.reduce((sum, set) => sum + (num(set.weight) || 0) * (num(set.reps) || 0), 0);
         series.push({ date: workout.startedAt, weight: bestWeight, volume: totalVolume, reps: doneSets.reduce((sum, set) => sum + (num(set.reps) || 0), 0) });
@@ -475,6 +560,51 @@ function setEditorRow(set, index, modality) {
   return `<div class="grid-2 config-set-row" data-config-set="${index}"><label class="field"><span>${index + 1}. ${firstLabel}</span><input class="input" type="number" min="0" step="1" name="set_${index}_${firstField}" value="${escapeHTML(set[firstField] ?? '')}"></label><div class="row"><label class="field grow"><span>Carga (kg)</span><input class="input" type="number" min="0" step="0.5" name="set_${index}_weight" value="${escapeHTML(set.weight ?? '')}"></label><button class="icon-action" type="button" data-action="config-remove-set" data-index="${index}" title="Eliminar serie">−</button></div></div>`;
 }
 
+function renderAlternativePicker(config, modality, selectedExerciseId, preservedIds = []) {
+  const selectedIds = new Set([...(config?.alternativeExerciseIds || []), ...preservedIds]);
+  const candidates = state.exercises
+    .filter(item => item.modality === modality && item.id !== selectedExerciseId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const candidateList = candidates.length
+    ? `<div class="alternative-picker">${candidates.map(item => `<label class="checkbox-line"><input type="checkbox" name="alternativeExerciseIds" value="${item.id}" ${selectedIds.has(item.id) ? 'checked' : ''}><span>${escapeHTML(item.name)}</span></label>`).join('')}</div>`
+    : `<p class="tiny muted">Todavía no hay alternativas de esta modalidad en el catálogo.</p>`;
+  return `<p class="field-hint">Selecciona los ejercicios a los que podrías cambiar si el material está ocupado. Solo aparecen ejercicios de la misma modalidad para mantener el mismo tipo de registro.</p>
+    ${candidateList}
+    <div class="alternative-add-row"><input class="input" id="alternative-new-name" type="text" maxlength="100" placeholder="Crear alternativa nueva…"><button class="button button-secondary button-small" type="button" data-action="create-alternative-catalog">Añadir</button></div>`;
+}
+
+function configAlternativeNames(config) {
+  return (config?.alternativeExerciseIds || [])
+    .map(id => state.exercises.find(item => item.id === id)?.name)
+    .filter(Boolean);
+}
+
+async function addAlternativeToCatalog() {
+  const form = $('#exercise-config-form');
+  const input = $('#alternative-new-name', form);
+  if (!form || !input) return;
+  const name = input.value.trim();
+  if (!name) { toast('Escribe el nombre de la alternativa.', 'error'); input.focus(); return; }
+  const modality = $('#exercise-modality', form)?.value || 'traditional';
+  const selectedExerciseId = $('#catalog-exercise-select', form)?.value || '';
+  const existing = state.exercises.find(item => item.modality === modality && item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase());
+  let catalogExercise = existing;
+  if (!catalogExercise) {
+    catalogExercise = { id: uid(), name, modality, createdAt: nowISO(), updatedAt: nowISO() };
+    await put('exercises', catalogExercise);
+    state.exercises.push(catalogExercise);
+  }
+  const picker = $('#alternative-exercises-picker', form);
+  const checkedIds = picker ? $$('input[name="alternativeExerciseIds"]:checked', picker).map(item => item.value) : [];
+  let storedIds = [];
+  try { storedIds = JSON.parse(form.dataset.alternativeIds || '[]'); } catch { storedIds = []; }
+  if (!Array.isArray(storedIds)) storedIds = [];
+  const selectedIds = [...new Set([...storedIds, ...checkedIds, catalogExercise.id])];
+  form.dataset.alternativeIds = JSON.stringify(selectedIds);
+  if (picker) picker.innerHTML = renderAlternativePicker({ alternativeExerciseIds: selectedIds }, modality, selectedExerciseId);
+  toast(existing ? 'Alternativa añadida a la selección.' : 'Ejercicio creado en el catálogo y seleccionado como alternativa.');
+}
+
 function openExerciseConfigForm(planId, sessionId, configId = null) {
   const { plan, session, config } = findConfig(planId, sessionId, configId);
   if (!plan || !session) return;
@@ -483,7 +613,7 @@ function openExerciseConfigForm(planId, sessionId, configId = null) {
   const selectedCatalog = config?.exerciseId || '';
   const catalogOptions = catalog.map(item => `<option value="${item.id}" ${item.id === selectedCatalog ? 'selected' : ''}>${escapeHTML(item.name)} · ${escapeHTML(MODALITY_LABELS[item.modality] || item.modality)}</option>`).join('');
   const body = `
-    <form id="exercise-config-form" data-form="exercise-config">
+    <form id="exercise-config-form" data-form="exercise-config" data-alternative-ids="${escapeHTML(JSON.stringify(config?.alternativeExerciseIds || []))}">
       <input type="hidden" name="planId" value="${planId}"><input type="hidden" name="sessionId" value="${sessionId}"><input type="hidden" name="configId" value="${config?.id || ''}">
       <div class="stack">
         <label class="field"><span>Ejercicio del catálogo</span><select class="select" name="exerciseId" id="catalog-exercise-select"><option value="">＋ Crear ejercicio nuevo…</option>${catalogOptions}</select><span class="field-hint">El catálogo permite reutilizar el mismo ejercicio en distintos planes y conservar su historial.</span></label>
@@ -498,6 +628,8 @@ function openExerciseConfigForm(planId, sessionId, configId = null) {
         <div class="section-heading"><h3>Superseries / circuitos</h3><span class="tiny muted">Opcional</span></div>
         <div class="form-grid"><label class="field span-2"><span>Nombre del grupo</span><input class="input" name="groupName" value="${escapeHTML(config?.groupName || '')}" placeholder="Ej. Superserie A (vacío = sin grupo)"></label><label class="field"><span>Rondas</span><input class="input" type="number" min="1" max="30" name="groupRounds" value="${config?.groupRounds || 1}"></label><label class="field"><span>Descanso entre rondas (s)</span><input class="input" type="number" min="0" max="3600" name="groupRestSec" value="${config?.groupRestSec || 0}"></label></div>
         <label class="field"><span>Indicaciones / comentarios</span><textarea class="textarea" name="notes" placeholder="Técnica, rango de movimiento…">${escapeHTML(config?.notes || '')}</textarea></label>
+        <div class="divider"></div>
+        <div class="field"><strong>Alternativas (opcional)</strong><span class="field-hint">Ejercicios que podrás seleccionar durante el entrenamiento si el equipo está ocupado o no puedes hacer el ejercicio previsto.</span><div id="alternative-exercises-picker" class="top-space"></div></div>
       </div>
     </form>`;
   showModal(config ? 'Editar ejercicio' : 'Añadir ejercicio', body,
@@ -517,10 +649,6 @@ function toggleExerciseModalFields() {
   if (modality === 'isometric' || modality === 'traditional') {
     const editor = $('#config-sets-editor', form);
     if (editor) {
-      const existing = $$('.config-set-row', editor).map((row, index) => {
-        const a = $('input', row);
-        return index;
-      });
       const labels = $$('.config-set-row', editor);
       labels.forEach((row, index) => {
         const first = $('label span', row);
@@ -529,6 +657,17 @@ function toggleExerciseModalFields() {
         if (input) input.name = `set_${index}_${modality === 'isometric' ? 'targetSeconds' : 'reps'}`;
       });
     }
+  }
+  const picker = $('#alternative-exercises-picker', form);
+  if (picker) {
+    const checkedIds = $$('input[name="alternativeExerciseIds"]:checked', picker).map(input => input.value);
+    let storedIds = [];
+    try { storedIds = JSON.parse(form.dataset.alternativeIds || '[]'); } catch { storedIds = []; }
+    if (!Array.isArray(storedIds)) storedIds = [];
+    const selectedIds = [...new Set([...storedIds, ...checkedIds])];
+    form.dataset.alternativeIds = JSON.stringify(selectedIds);
+    const selectedExerciseId = $('#catalog-exercise-select', form)?.value || '';
+    picker.innerHTML = renderAlternativePicker({ alternativeExerciseIds: selectedIds }, modality, selectedExerciseId);
   }
 }
 
@@ -890,6 +1029,8 @@ async function saveExerciseConfigForm(form) {
     groupRounds: clamp(num(data.get('groupRounds')) || 1, 1, 30),
     groupRestSec: clamp(num(data.get('groupRestSec')) || 0, 0, 3600),
     notes: String(data.get('notes') || '').trim(),
+    alternativeExerciseIds: [...new Set(data.getAll('alternativeExerciseIds').map(String))]
+      .filter(id => id !== catalogExercise.id && state.exercises.some(item => item.id === id && item.modality === modality)),
     progressionInstruction: config?.progressionInstruction || ''
   };
   const exercises = [...(session.exercises || [])];
@@ -1307,7 +1448,7 @@ async function finishWorkout(status) {
   const workout = state.activeWorkout;
   if (!workout) return;
   const done = countWorkoutSets(workout);
-  const total = workout.exercises.reduce((sum, item) => sum + (item.sets?.length || 0), 0);
+  const total = workout.exercises.reduce((sum, item) => sum + (item.sets?.length || 0) + (item.alternativeAttempts || []).reduce((part, attempt) => part + (attempt.sets?.length || 0), 0), 0);
   const durationSec = Math.max(0, Math.floor((Date.now() - new Date(workout.startedAt).getTime()) / 1000));
   workout.status = status;
   workout.endedAt = nowISO();
@@ -1332,7 +1473,7 @@ function openFinishDialog() {
   const workout = state.activeWorkout;
   if (!workout) return;
   const done = countWorkoutSets(workout);
-  const total = workout.exercises.reduce((sum, item) => sum + (item.sets?.length || 0), 0);
+  const total = workout.exercises.reduce((sum, item) => sum + (item.sets?.length || 0) + (item.alternativeAttempts || []).reduce((part, attempt) => part + (attempt.sets?.length || 0), 0), 0);
   showModal('Finalizar entrenamiento', `<div class="grid-3"><div class="stat"><div class="stat-value">${done}</div><div class="stat-label">Series realizadas</div></div><div class="stat"><div class="stat-value">${workout.exercises.length}</div><div class="stat-label">Ejercicios</div></div><div class="stat"><div class="stat-value">${fmtDuration((Date.now() - new Date(workout.startedAt).getTime()) / 1000)}</div><div class="stat-label">Duración</div></div></div><p class="small muted top-space">Puedes guardar la sesión como completa aunque queden ejercicios sin marcar, o como parcial para que no altere la rotación propuesta.</p>`, `<button class="button button-quiet" data-action="close-modal" type="button">Seguir entrenando</button><button class="button button-secondary" data-action="finish-partial" type="button">Guardar parcial</button><button class="button" data-action="finish-complete" type="button">Completar</button>`);
 }
 
@@ -1355,7 +1496,9 @@ function openWorkoutDetail(workoutId) {
     const result = exercise.modality === 'traditional' || exercise.modality === 'isometric' ?
       doneSets.map(set => `${exercise.modality === 'isometric' ? set.seconds + ' s' : set.reps + ' rep'} × ${set.weight || 0} kg`).join(' · ') :
       Object.entries(exercise.result || {}).filter(([key, value]) => key !== 'savedAt' && value !== '').map(([key, value]) => `${key}: ${value}`).join(' · ');
-    return `<div class="history-row"><div class="history-row-main"><strong>${index + 1}. ${escapeHTML(exercise.snapshot?.name || 'Ejercicio')}</strong><span>${escapeHTML(MODALITY_LABELS[exercise.modality] || exercise.modality)} · ${escapeHTML(result || 'Sin resultado')}</span>${exercise.comment ? `<span>${escapeHTML(exercise.comment)}</span>` : ''}</div></div>`;
+    const attemptRows = (exercise.alternativeAttempts || []).map(attempt => `<span>Tramo anterior: ${escapeHTML(attempt.snapshot?.name || 'Ejercicio')} · ${escapeHTML(attempt.summary || 'Sin series marcadas')}</span>`).join('');
+    const alternativeNote = exercise.exerciseId !== exercise.plannedExerciseId ? `<span>Alternativa a ${escapeHTML(exercise.plannedSnapshot?.name || 'ejercicio previsto')}</span>` : '';
+    return `<div class="history-row"><div class="history-row-main"><strong>${index + 1}. ${escapeHTML(exercise.snapshot?.name || 'Ejercicio')}</strong><span>${escapeHTML(MODALITY_LABELS[exercise.modality] || exercise.modality)} · ${escapeHTML(result || 'Sin resultado')}</span>${alternativeNote}${attemptRows}${exercise.comment ? `<span>${escapeHTML(exercise.comment)}</span>` : ''}</div></div>`;
   }).join('');
   showModal('Detalle del entrenamiento', `<div class="details-list"><span>Fecha</span><span>${fmtDateTime(workout.startedAt)}</span><span>Duración</span><span>${fmtDuration(workout.durationSec)}</span><span>Plan</span><span>${escapeHTML(workout.planName)}</span><span>Sesión</span><span>${escapeHTML(workout.sessionName)}</span><span>Volumen</span><span>${fmt(workoutVolume(workout), 0)} kg</span></div><div class="divider"></div>${items}`, `<button class="button button-quiet" data-action="close-modal" type="button">Cerrar</button><button class="button button-danger" data-action="delete-workout" data-id="${workout.id}" type="button">Borrar entrenamiento</button>`);
 }
@@ -1417,20 +1560,23 @@ function exportCSV(format) {
     ]; filename = 'GymTracker_entrenamientos.csv';
   } else if (format === 'sets') {
     rows = state.workouts.flatMap(workout => (workout.exercises || []).flatMap(exercise => {
-      const completedSets = (exercise.sets || []).filter(set => set.done);
-      if (completedSets.length) return completedSets.map(set => ({
-        date: workout.startedAt, plan: workout.planName, session: workout.sessionName, exercise: exercise.snapshot?.name || '',
-        modality: exercise.modality, set: (set.order ?? 0) + 1, reps: set.reps, seconds: set.seconds, weight: set.weight,
-        exerciseComment: exercise.comment || '', rounds: '', extraReps: '', durationSec: '', distanceKm: '', speed: '', pace: '', resistance: '', workoutStatus: workout.status
-      }));
-      if (exercise.result) return [{
-        date: workout.startedAt, plan: workout.planName, session: workout.sessionName, exercise: exercise.snapshot?.name || '',
-        modality: exercise.modality, set: 'resultado', reps: exercise.result.targetReps ?? exercise.result.actualReps ?? '', seconds: exercise.result.actualSeconds ?? '',
-        weight: exercise.result.weight ?? '', exerciseComment: exercise.comment || '', rounds: exercise.result.roundsDone ?? '', extraReps: exercise.result.extraReps ?? '',
-        durationSec: exercise.result.durationSec ?? '', distanceKm: exercise.result.distanceKm ?? exercise.result.actualDistanceKm ?? '',
-        speed: exercise.result.speed ?? '', pace: exercise.result.pace ?? '', resistance: exercise.result.resistance ?? '', workoutStatus: workout.status
-      }];
-      return [];
+      const segments = [...(exercise.alternativeAttempts || []), exercise];
+      return segments.flatMap(segment => {
+        const completedSets = (segment.sets || []).filter(set => set.done);
+        if (completedSets.length) return completedSets.map(set => ({
+          date: workout.startedAt, plan: workout.planName, session: workout.sessionName, exercise: segment.snapshot?.name || '',
+          modality: segment.modality, set: (set.order ?? 0) + 1, reps: set.reps, seconds: set.seconds, weight: set.weight,
+          exerciseComment: segment.comment || '', rounds: '', extraReps: '', durationSec: '', distanceKm: '', speed: '', pace: '', resistance: '', workoutStatus: workout.status
+        }));
+        if (segment.result) return [{
+          date: workout.startedAt, plan: workout.planName, session: workout.sessionName, exercise: segment.snapshot?.name || '',
+          modality: segment.modality, set: 'resultado', reps: segment.result.targetReps ?? segment.result.actualReps ?? '', seconds: segment.result.actualSeconds ?? '',
+          weight: segment.result.weight ?? '', exerciseComment: segment.comment || '', rounds: segment.result.roundsDone ?? '', extraReps: segment.result.extraReps ?? '',
+          durationSec: segment.result.durationSec ?? '', distanceKm: segment.result.distanceKm ?? segment.result.actualDistanceKm ?? '',
+          speed: segment.result.speed ?? '', pace: segment.result.pace ?? '', resistance: segment.result.resistance ?? '', workoutStatus: workout.status
+        }];
+        return [];
+      });
     }));
     columns = ['date', 'plan', 'session', 'exercise', 'modality', 'set', 'reps', 'seconds', 'weight', 'exerciseComment', 'rounds', 'extraReps', 'durationSec', 'distanceKm', 'speed', 'pace', 'resistance', 'workoutStatus'].map(key => ({ label: key, value: key }));
     filename = 'GymTracker_series.csv';
@@ -1583,6 +1729,9 @@ async function handleAppClick(event) {
       case 'remove-exercise': await removeExerciseConfig(button.dataset.planId, button.dataset.sessionId, button.dataset.configId); break;
       case 'select-session': state.selectedSessionId = id; renderTrain(); break;
       case 'start-workout': await startWorkout(button.dataset.sessionId); break;
+      case 'change-workout-exercise': openWorkoutAlternatives(button.dataset.exerciseId); break;
+      case 'select-workout-alternative': await switchWorkoutExercise(button.dataset.exerciseId, button.dataset.alternativeId); break;
+      case 'create-alternative-catalog': await addAlternativeToCatalog(); break;
       case 'go-routines': setTab('routines'); break;
       case 'go-history':
         closeModal(); state.routinePlanId = null; state.showHistory = true;
@@ -1647,6 +1796,18 @@ async function handleAppClick(event) {
 async function handleAppChange(event) {
   const target = event.target;
   try {
+    if (target.name === 'alternativeExerciseIds') {
+      const form = target.closest('#exercise-config-form');
+      if (form) {
+        let selectedIds = [];
+        try { selectedIds = JSON.parse(form.dataset.alternativeIds || '[]'); } catch { selectedIds = []; }
+        if (!Array.isArray(selectedIds)) selectedIds = [];
+        const next = new Set(selectedIds);
+        if (target.checked) next.add(target.value); else next.delete(target.value);
+        form.dataset.alternativeIds = JSON.stringify([...next]);
+      }
+      return;
+    }
     if (target.id === 'exercise-modality') { toggleExerciseModalFields(); return; }
     if (target.id === 'catalog-exercise-select') {
       const exercise = state.exercises.find(item => item.id === target.value);

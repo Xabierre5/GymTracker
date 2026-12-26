@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'gymtracker-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}1.0.2`;
+const CACHE_NAME = `${CACHE_PREFIX}1.0.3`;
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './db.js', './utils.js',
   './manifest.webmanifest', './assets/icon-192.svg', './assets/icon-512.svg', './assets/icon-192.png', './assets/icon-512.png'

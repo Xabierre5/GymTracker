@@ -1,8 +1,21 @@
-# GymTracker V1.0.2
+# GymTracker V1.0.3
 
 PWA personal para organizar rutinas, registrar sesiones y seguir medidas corporales. No usa cuentas, publicidad, backend, CDN ni bibliotecas externas. Los datos se guardan en IndexedDB del navegador.
 
-## Cambios de la versión 1.0.2
+## Cambios de la versión 1.0.3
+
+- En el planificador se pueden asociar alternativas de la misma modalidad a un ejercicio.
+- Durante el entrenamiento aparece «Cambiar ejercicio» cuando hay alternativas configuradas. La sustitución conserva el hueco del plan y registra el ejercicio realmente realizado. Si ya hay series introducidas, guarda ese tramo previo por separado en lugar de mezclarlo con el nuevo ejercicio.
+- Las series y el volumen de los tramos anteriores siguen contando en el entrenamiento; el historial por ejercicio y la exportación CSV también los tienen en cuenta.
+
+### Cómo configurar alternativas
+
+1. En **Rutinas**, edita el ejercicio para el que quieras preparar un plan B.
+2. En **Alternativas**, selecciona ejercicios ya existentes en el catálogo o escribe uno nuevo en «Crear alternativa nueva…» y pulsa **Añadir**. Ese nuevo ejercicio se añade al catálogo y queda seleccionado como alternativa.
+3. Guarda el ejercicio. Durante el entrenamiento aparecerá **Cambiar ejercicio**; elige una de las alternativas para sustituirlo en esa sesión.
+4. Solo se ofrecen alternativas de la misma modalidad para mantener el mismo tipo de registro (por ejemplo, series/repeticiones/carga). Si ya habías empezado a registrar el ejercicio, GymTracker conserva ese tramo por separado antes de pasar a la alternativa.
+
+## Cambios heredados de la versión 1.0.2
 
 - Durante una sesión se puede **Descartar entrenamiento**; tras confirmarlo, desaparece del historial y no altera la rotación de sesiones.
 - Los entrenamientos completados o parciales se pueden borrar desde el historial o desde su detalle, siempre con confirmación.
@@ -20,7 +33,7 @@ PWA personal para organizar rutinas, registrar sesiones y seguir medidas corpora
 
 ## Publicar en GitHub Pages
 
-1. Descomprime `GymTracker_V1.0.2.zip`.
+1. Descomprime `GymTracker_V1.0.3.zip`.
 2. Crea un repositorio en GitHub (puede ser privado o público según tu plan y configuración de Pages).
 3. Sube **el contenido de esta carpeta**, no la carpeta contenedora adicional: `index.html`, `app.js`, `db.js`, `utils.js`, `styles.css`, `manifest.webmanifest`, `sw.js`, `assets/` y `tests/`.
 4. En el repositorio, abre **Settings → Pages**.
@@ -47,7 +60,7 @@ La instalación no crea una cuenta ni sincroniza datos entre dispositivos. Los d
 4. Abre la app con conexión. Cuando detecte el nuevo Service Worker, pulsa **Actualizar** en el aviso de la aplicación o cierra y vuelve a abrir.
 5. IndexedDB es independiente de la caché del Service Worker. La actualización de recursos no borra deliberadamente los planes ni entrenamientos.
 
-No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.2 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
+No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.3 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
 
 ## Copias de seguridad
 
@@ -67,6 +80,6 @@ No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chr
 - Las alarmas de temporizador se procesan con la aplicación abierta. No se garantizan avisos fiables si Android suspende o cierra el navegador en segundo plano.
 - La vibración y el sonido dependen del navegador, permisos, modo de ahorro y restricciones de Android.
 - El almacenamiento es local y no se sincroniza. Aunque se solicita almacenamiento persistente desde Ajustes, el navegador/usuario conserva el control del almacenamiento; las copias externas son imprescindibles.
-- Los grupos de superserie/circuito permiten asignar nombre, rondas y descanso entre rondas, y se conservan en la configuración; en V1.0.2 no hay un director automático de rondas que alterne ejercicios ni contabilice cada vuelta como una unidad independiente.
+- Los grupos de superserie/circuito permiten asignar nombre, rondas y descanso entre rondas, y se conservan en la configuración; en V1.0.3 no hay un director automático de rondas que alterne ejercicios ni contabilice cada vuelta como una unidad independiente.
 - El cálculo US Navy necesita medidas consistentes en centímetros: variante masculina (abdomen a nivel del ombligo, cuello y altura) o femenina (cintura, cadera, cuello y altura). Es una estimación antropométrica, no una medición directa.
 - Los gráficos son representaciones de los datos que hayas introducido; no se generan mediciones ni entrenamientos ficticios.

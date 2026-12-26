@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   navyBodyFat, workoutVolume, countWorkoutSets, averageMoving, validateBackup,
-  toCSV, fmtDuration, fmt, todayISO
+  toCSV, fmtDuration, fmt, todayISO, lastCompletedExercise
 } from '../utils.js';
 
 let passed = 0;
@@ -98,4 +98,51 @@ test('Formato de duración y decimales localizado', () => {
   assert.equal(fmt(12.5, 1), '12,5');
 });
 
-process.stdout.write(`\n${passed}/10 pruebas superadas.\n`);
+
+
+test('Los cambios de ejercicio conservan los segmentos anteriores en series y volumen', () => {
+  const workout = { exercises: [{
+    modality: 'traditional',
+    alternativeAttempts: [{ exerciseId: 'bench', modality: 'traditional', sets: [{ done: true, reps: 8, weight: 60 }] }],
+    exerciseId: 'db-bench',
+    sets: [{ done: true, reps: 10, weight: 22.5 }]
+  }] };
+  assert.equal(countWorkoutSets(workout), 2);
+  assert.equal(workoutVolume(workout), 480 + 225);
+});
+
+test('El último rendimiento se encuentra también en un tramo anterior de una sustitución', () => {
+  const workout = { status: 'completed', startedAt: '2026-01-02T10:00:00.000Z', exercises: [{
+    exerciseId: 'db-bench', modality: 'traditional', sets: [{ done: true, reps: 10, weight: 22.5 }],
+    alternativeAttempts: [{ exerciseId: 'bench', modality: 'traditional', sets: [{ done: true, reps: 8, weight: 60 }] }]
+  }] };
+  const found = lastCompletedExercise([workout], 'bench');
+  assert.equal(found?.exercise?.exerciseId, 'bench');
+  assert.equal(found?.exercise?.sets?.[0]?.weight, 60);
+});
+
+
+
+test('Las alternativas configuradas y los tramos sustituidos pasan la validación de copias', () => {
+  const backup = { format: 'GymTrackerBackup', formatVersion: 1, data: {
+    exercises: [
+      { id: 'bench', name: 'Press banca', modality: 'traditional' },
+      { id: 'db-bench', name: 'Press banca mancuernas', modality: 'traditional' }
+    ],
+    plans: [{ id: 'p1', name: 'Fuerza', status: 'active', sessions: [{ id: 's1', name: 'A', exercises: [
+      { id: 'cfg1', exerciseId: 'bench', modality: 'traditional', sets: [{ id: 'ps1' }], alternativeExerciseIds: ['db-bench'] }
+    ] }] }],
+    workouts: [{ id: 'w1', planId: 'p1', sessionId: 's1', status: 'completed', startedAt: '2026-01-01T10:00:00.000Z', exercises: [
+      { id: 'we1', exerciseId: 'db-bench', configId: 'cfg1', modality: 'traditional', sets: [{ id: 'ws2' }], plannedExerciseId: 'bench', alternativeOptions: [
+        { id: 'bench', name: 'Press banca', modality: 'traditional' }, { id: 'db-bench', name: 'Press banca mancuernas', modality: 'traditional' }
+      ], alternativeAttempts: [{ exerciseId: 'bench', modality: 'traditional', sets: [{ id: 'ws1' }] }] }
+    ] }],
+    measurements: [], settings: []
+  } };
+  assert.equal(validateBackup(backup), true);
+  const invalid = structuredClone(backup);
+  invalid.data.workouts[0].exercises[0].alternativeAttempts[0].exerciseId = '<bad>';
+  assert.throws(() => validateBackup(invalid), /tramo anterior/i);
+});
+
+process.stdout.write(`\n${passed}/13 pruebas superadas.\n`);
