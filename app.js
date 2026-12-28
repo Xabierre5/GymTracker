@@ -164,14 +164,12 @@ function renderTrain() {
   let selected = sessions.find(session => session.id === state.selectedSessionId) || proposed;
   if (selected && !sessions.some(session => session.id === state.selectedSessionId)) state.selectedSessionId = selected.id;
   if (!selected && sessions.length) selected = sessions[0];
-  const completedCount = state.workouts.filter(workout => workout.planId === plan.id && workout.status === 'completed').length;
   const planDescription = plan.description ? `<p class="subtitle">${escapeHTML(plan.description)}</p>` : '';
   app.innerHTML = `
     <div class="page-heading"><div><div class="eyebrow">LISTO PARA ENTRENAR</div><h1>Entrenar</h1><p class="subtitle">Plan activo: <strong>${escapeHTML(plan.name)}</strong></p></div><span class="pill pill-green">ACTIVO</span></div>
     <div class="card card-accent stack">
       <div class="row row-between"><div><div class="eyebrow">TU PLAN</div><h2 style="margin-bottom:3px">${escapeHTML(plan.name)}</h2></div><span class="pill pill-blue">${sessions.length} sesiones</span></div>
       ${planDescription}
-      <div class="grid-2"><div><div class="stat-value">${completedCount}</div><div class="stat-label">Entrenamientos completados</div></div><div><div class="stat-value">${sessions.length ? escapeHTML(proposed?.name || '—') : '—'}</div><div class="stat-label">Siguiente sesión propuesta</div></div></div>
     </div>
     <section class="section">
       <div class="section-heading"><h2>Elige sesión</h2><span class="section-note">Rotación automática</span></div>
@@ -325,16 +323,9 @@ function renderWorkoutExercise(exercise, index) {
   const traditional = modality === 'traditional' || modality === 'isometric';
   const title = exercise.snapshot?.name || 'Ejercicio';
   const repRange = modality === 'traditional' ? exercise.repRange : null;
-  const rangeAchieved = !!(repRange && exercise.sets.length >= (exercise.templateSets || []).length && isRepRangeAchieved(exercise.sets, repRange));
   const targetText = modality === 'traditional' ? `${exercise.sets.length} series${repRange ? ` · ${repRange.min}–${repRange.max} reps` : ''} · descanso ${exercise.restSec}s` :
     modality === 'isometric' ? `${exercise.sets.length} series · objetivo ${exercise.sets[0]?.targetSeconds || '—'} s` :
     (MODALITY_LABELS[modality] || modality);
-  const doubleProgressionNote = repRange ? (rangeAchieved
-    ? `<div class="rep-range-guide achieved"><strong>¡Rango completado!</strong> Has llegado a ${repRange.max} repeticiones en todas las series. En la próxima sesión, aumenta la carga y vuelve a ${repRange.min} reps.</div>`
-    : exercise.progressionReady
-      ? `<div class="rep-range-guide ready"><strong>Hoy toca subir la carga.</strong> La última vez completaste el máximo en todas las series. Aumenta el peso y empieza de nuevo en ${repRange.min} reps.</div>`
-      : `<div class="rep-range-guide"><strong>Doble progresión:</strong> mantén la carga e intenta avanzar de ${repRange.min} a ${repRange.max} reps. Cuando completes ${repRange.max} en todas las series, sube el peso en la próxima sesión y vuelve a ${repRange.min}.</div>`
-  ) : '';
   const instruction = exercise.progressionInstruction ? `<div class="progression-note"><strong>Para hoy:</strong> ${escapeHTML(exercise.progressionInstruction)}</div>` : '';
   const rirBadge = modality === 'traditional' && exercise.rirTarget !== null && exercise.rirTarget !== undefined && exercise.rirTarget !== ''
     ? `<span class="pill pill-blue rir-target">RIR objetivo: ${escapeHTML(exercise.rirTarget)}</span>` : '';
@@ -387,7 +378,6 @@ function renderWorkoutExercise(exercise, index) {
       </div>
       ${alternativeControl}
       ${previousAttempts}
-      ${doubleProgressionNote}
       ${instruction}
       ${exercise.previousInfo ? `<div class="tiny muted top-space">Última vez (${fmtDate(exercise.previousInfo.date)}): ${escapeHTML(exercise.previousInfo.summary || 'Sesión registrada')} · ${escapeHTML(exercise.previousInfo.planName || '')}</div>${exercise.previousInfo.comments ? `<div class="progression-note top-space"><strong>Comentarios anteriores:</strong> ${escapeHTML(exercise.previousInfo.comments)}</div>` : ''}` : ''}
       ${exercise.notes ? `<p class="small muted top-space">${escapeHTML(exercise.notes)}</p>` : ''}

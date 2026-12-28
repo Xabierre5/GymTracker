@@ -1,4 +1,13 @@
-# GymTracker V1.0.5
+# GymTracker V1.0.6
+
+PWA personal para organizar rutinas, registrar sesiones y seguir medidas corporales. No usa cuentas, publicidad, backend, CDN ni bibliotecas externas. Los datos se guardan en IndexedDB del navegador.
+
+## Cambios de la versión 1.0.6
+
+- En la pantalla **Entrenar**, la doble progresión se muestra de forma compacta mediante el rango configurado (por ejemplo, **6–10 reps**). Se ha eliminado el bloque explicativo largo.
+- Se han retirado los indicadores **Entrenamientos completados** y **Siguiente sesión propuesta** de la tarjeta del plan para liberar espacio y evitar que nombres de sesión largos descompongan la pantalla. La selección automática de la próxima sesión sigue funcionando como valor predeterminado.
+- Las opciones de **Elige sesión** aparecen ahora en una lista vertical, una debajo de otra y ocupando el ancho disponible, también en móvil.
+- No se cambia el esquema IndexedDB ni la estructura de datos de los entrenamientos.
 
 PWA personal para organizar rutinas, registrar sesiones y seguir medidas corporales. No usa cuentas, publicidad, backend, CDN ni bibliotecas externas. Los datos se guardan en IndexedDB del navegador.
 
@@ -55,7 +64,7 @@ La aplicación no aumenta el peso automáticamente porque el incremento adecuado
 
 ## Publicar en GitHub Pages
 
-1. Descomprime `GymTracker_V1.0.5.zip`.
+1. Descomprime `GymTracker_V1.0.6.zip`.
 2. Crea un repositorio en GitHub (puede ser privado o público según tu plan y configuración de Pages).
 3. Sube **el contenido de esta carpeta**, no la carpeta contenedora adicional: `index.html`, `app.js`, `db.js`, `utils.js`, `styles.css`, `manifest.webmanifest`, `sw.js`, `assets/` y `tests/`.
 4. En el repositorio, abre **Settings → Pages**.
@@ -82,7 +91,7 @@ La instalación no crea una cuenta ni sincroniza datos entre dispositivos. Los d
 4. Abre la app con conexión. Cuando detecte el nuevo Service Worker, pulsa **Actualizar** en el aviso de la aplicación o cierra y vuelve a abrir.
 5. IndexedDB es independiente de la caché del Service Worker. La actualización de recursos no borra deliberadamente los planes ni entrenamientos.
 
-No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.5 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
+No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.6 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
 
 ## Copias de seguridad
 
