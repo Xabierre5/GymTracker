@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.0.3';
+export const APP_VERSION = '1.0.5';
 export const BACKUP_FORMAT_VERSION = 1;
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
@@ -70,6 +70,13 @@ export function countWorkoutSets(workout) {
   }, 0);
 }
 
+export function isRepRangeAchieved(sets, range) {
+  const min = num(range?.min);
+  const max = num(range?.max);
+  if (!Array.isArray(sets) || sets.length === 0 || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max <= min) return false;
+  return sets.every(set => set?.done === true && Number.isInteger(num(set.reps)) && num(set.reps) >= max);
+}
+
 export function averageMoving(values, windowDays = 7) {
   return values.map((entry, index) => {
     const end = entry.date ? new Date(entry.date).getTime() : index;
@@ -99,6 +106,12 @@ export function validateBackup(backup) {
   const allowedModalities = ['traditional', 'emom', 'amrap', 'isometric', 'timed', 'cardio'];
   const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   const validateArray = (value, label) => { if (!Array.isArray(value)) throw new Error(`Estructura no válida: ${label}.`); };
+  const validRirTarget = value => value === undefined || value === null || value === '' || (Number.isInteger(num(value)) && num(value) >= 0 && num(value) <= 5);
+  const validRepRange = range => {
+    if (range === undefined || range === null) return true;
+    const min = num(range.min), max = num(range.max);
+    return Number.isInteger(min) && Number.isInteger(max) && min >= 1 && max > min && max <= 100;
+  };
   for (const exercise of backup.data.exercises) {
     if (typeof exercise.name !== 'string' || !exercise.name.trim() || !allowedModalities.includes(exercise.modality)) throw new Error('Hay un ejercicio del catálogo con datos no válidos.');
   }
@@ -113,6 +126,8 @@ export function validateBackup(backup) {
         validateArray(config.sets, `series de la configuración ${config.id}`);
         if (config.sets.some(set => !set || !safeId(set.id))) throw new Error('Hay una serie de rutina con identificador no válido.');
         if (config.alternativeExerciseIds !== undefined && (!Array.isArray(config.alternativeExerciseIds) || config.alternativeExerciseIds.some(id => !safeId(id) || id === config.exerciseId))) throw new Error('Hay una alternativa de ejercicio con identificador no válido.');
+        if (config.repRange !== undefined && !validRepRange(config.repRange)) throw new Error('Hay un rango de repeticiones no válido en el plan.');
+        if (!validRirTarget(config.rirTarget)) throw new Error('Hay un RIR objetivo no válido en el plan (usa un entero de 0 a 5).');
       }
     }
   }
@@ -124,11 +139,14 @@ export function validateBackup(backup) {
       validateArray(exercise.sets, `series del ejercicio ${exercise.id}`);
       if (exercise.sets.some(set => !set || !safeId(set.id))) throw new Error('Hay una serie histórica con identificador no válido.');
       if (exercise.plannedExerciseId !== undefined && !safeId(exercise.plannedExerciseId)) throw new Error('El ejercicio previsto tiene un identificador no válido.');
+      if (exercise.repRange !== undefined && !validRepRange(exercise.repRange)) throw new Error('Hay un rango de repeticiones no válido en el entrenamiento.');
+      if (!validRirTarget(exercise.rirTarget)) throw new Error('Hay un RIR objetivo no válido en el entrenamiento (usa un entero de 0 a 5).');
       if (exercise.alternativeOptions !== undefined && (!Array.isArray(exercise.alternativeOptions) || exercise.alternativeOptions.some(option => !option || !safeId(option.id) || typeof option.name !== 'string' || !allowedModalities.includes(option.modality)))) throw new Error('Hay una opción alternativa no válida en el entrenamiento.');
       if (exercise.alternativeAttempts !== undefined) {
         validateArray(exercise.alternativeAttempts, `tramos anteriores del ejercicio ${exercise.id}`);
         for (const attempt of exercise.alternativeAttempts) {
           if (!attempt || !safeId(attempt.exerciseId) || !allowedModalities.includes(attempt.modality)) throw new Error('Hay un tramo anterior de ejercicio no válido.');
+          if (attempt.repRange !== undefined && !validRepRange(attempt.repRange)) throw new Error('Hay un rango de repeticiones no válido en un tramo anterior.');
           validateArray(attempt.sets, `series del tramo anterior ${attempt.exerciseId}`);
           if (attempt.sets.some(set => !set || !safeId(set.id))) throw new Error('Hay una serie de un tramo anterior con identificador no válido.');
         }

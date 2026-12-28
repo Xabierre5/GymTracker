@@ -1,6 +1,28 @@
-# GymTracker V1.0.3
+# GymTracker V1.0.5
 
 PWA personal para organizar rutinas, registrar sesiones y seguir medidas corporales. No usa cuentas, publicidad, backend, CDN ni bibliotecas externas. Los datos se guardan en IndexedDB del navegador.
+
+## Cambios de la versión 1.0.5
+
+- En el planificador se puede definir un RIR objetivo opcional (0–5) para cada ejercicio tradicional. Durante el entrenamiento aparece destacado en la tarjeta de ese ejercicio. Los planes y copias anteriores sin RIR siguen siendo válidos.
+- Se han ajustado los contenedores y reglas de salto de línea para que descripciones y nombres largos permanezcan dentro de la pantalla en móvil y escritorio.
+
+## Cambios de la versión 1.0.4
+
+- En ejercicios de modalidad tradicional se puede activar **doble progresión** y configurar un rango de repeticiones, por ejemplo 6–10.
+- Durante el entrenamiento se muestra el rango y la regla: mantener el peso hasta completar el máximo en todas las series; en la siguiente sesión, aumentar la carga y volver al mínimo.
+- Si la última sesión completada alcanzó el máximo en todas las series dentro del mismo rango, la siguiente sesión precarga las repeticiones mínimas y avisa de que toca aumentar la carga. El peso se deja como referencia para que el usuario introduzca el incremento adecuado.
+- Los entrenamientos anteriores y ejercicios sin rango mantienen su funcionamiento. La copia JSON sigue siendo compatible con el formato existente.
+
+### Cómo configurar la doble progresión
+
+1. En **Rutinas**, edita el ejercicio (por ejemplo, Press banca).
+2. En la modalidad **Tradicional**, marca **Usar doble progresión**.
+3. Introduce el mínimo y el máximo (por ejemplo, 6 y 10) y guarda. El número de series y las cargas por serie se siguen configurando como siempre.
+4. Durante el entrenamiento verás el rango junto al número de series y una indicación de cómo progresar. Registra las repeticiones reales de cada serie.
+5. Cuando todas las series estén marcadas y hayan alcanzado al menos el máximo, GymTracker mostrará que la próxima vez toca subir la carga. En esa siguiente sesión volverá a precargar el mínimo de repeticiones y conservará la carga anterior como referencia; ajusta manualmente el peso al incremento que corresponda a ese ejercicio.
+
+La aplicación no aumenta el peso automáticamente porque el incremento adecuado depende del ejercicio, del material disponible y de los discos/mancuernas disponibles. El aviso de «subir carga» solo se activa si el rango de la sesión anterior coincide con el que está configurado y se completaron todas las series previstas.
 
 ## Cambios de la versión 1.0.3
 
@@ -33,7 +55,7 @@ PWA personal para organizar rutinas, registrar sesiones y seguir medidas corpora
 
 ## Publicar en GitHub Pages
 
-1. Descomprime `GymTracker_V1.0.3.zip`.
+1. Descomprime `GymTracker_V1.0.5.zip`.
 2. Crea un repositorio en GitHub (puede ser privado o público según tu plan y configuración de Pages).
 3. Sube **el contenido de esta carpeta**, no la carpeta contenedora adicional: `index.html`, `app.js`, `db.js`, `utils.js`, `styles.css`, `manifest.webmanifest`, `sw.js`, `assets/` y `tests/`.
 4. En el repositorio, abre **Settings → Pages**.
@@ -60,7 +82,7 @@ La instalación no crea una cuenta ni sincroniza datos entre dispositivos. Los d
 4. Abre la app con conexión. Cuando detecte el nuevo Service Worker, pulsa **Actualizar** en el aviso de la aplicación o cierra y vuelve a abrir.
 5. IndexedDB es independiente de la caché del Service Worker. La actualización de recursos no borra deliberadamente los planes ni entrenamientos.
 
-No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.3 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
+No cambies el nombre/origen del repositorio ni borres los datos del sitio en Chrome durante una actualización normal. La versión 1.0.5 mantiene la versión 1 del esquema IndexedDB; las versiones futuras deben incorporar migraciones explícitas en `db.js` en lugar de borrar la base de datos.
 
 ## Copias de seguridad
 

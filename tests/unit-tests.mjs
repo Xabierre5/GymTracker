@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   navyBodyFat, workoutVolume, countWorkoutSets, averageMoving, validateBackup,
-  toCSV, fmtDuration, fmt, todayISO, lastCompletedExercise
+  toCSV, fmtDuration, fmt, todayISO, lastCompletedExercise, isRepRangeAchieved
 } from '../utils.js';
 
 let passed = 0;
@@ -145,4 +145,57 @@ test('Las alternativas configuradas y los tramos sustituidos pasan la validació
   assert.throws(() => validateBackup(invalid), /tramo anterior/i);
 });
 
-process.stdout.write(`\n${passed}/13 pruebas superadas.\n`);
+test('La doble progresión solo se alcanza cuando todas las series completadas llegan al máximo', () => {
+  const range = { min: 6, max: 10 };
+  assert.equal(isRepRangeAchieved([
+    { done: true, reps: 10 }, { done: true, reps: 10 }, { done: true, reps: 10 }
+  ], range), true);
+  assert.equal(isRepRangeAchieved([
+    { done: true, reps: 10 }, { done: true, reps: 9 }, { done: true, reps: 10 }
+  ], range), false);
+  assert.equal(isRepRangeAchieved([
+    { done: true, reps: 10 }, { done: true, reps: 10 }, { done: false, reps: 10 }
+  ], range), false);
+});
+
+test('La doble progresión rechaza rangos inválidos y admite rangos válidos en copias', () => {
+  const backup = { format: 'GymTrackerBackup', formatVersion: 1, data: {
+    exercises: [{ id: 'bench', name: 'Press banca', modality: 'traditional' }],
+    plans: [{ id: 'p1', name: 'Fuerza', status: 'active', sessions: [{ id: 's1', name: 'A', exercises: [
+      { id: 'cfg1', exerciseId: 'bench', modality: 'traditional', sets: [{ id: 'ps1' }], repRange: { min: 6, max: 10 } }
+    ] }] }],
+    workouts: [{ id: 'w1', planId: 'p1', sessionId: 's1', status: 'completed', startedAt: '2026-01-01T10:00:00.000Z', exercises: [
+      { id: 'we1', exerciseId: 'bench', configId: 'cfg1', modality: 'traditional', sets: [{ id: 'ws1', done: true, reps: 10 }], repRange: { min: 6, max: 10 } }
+    ] }], measurements: [], settings: []
+  } };
+  assert.equal(validateBackup(backup), true);
+  const invalid = structuredClone(backup);
+  invalid.data.plans[0].sessions[0].exercises[0].repRange = { min: 10, max: 6 };
+  assert.throws(() => validateBackup(invalid), /rango de repeticiones no válido/i);
+});
+
+
+test('RIR objetivo opcional admite enteros de 0 a 5 y rechaza valores fuera de rango', () => {
+  const backup = { format: 'GymTrackerBackup', formatVersion: 1, data: {
+    exercises: [{ id: 'bench', name: 'Press banca', modality: 'traditional' }],
+    plans: [{ id: 'p1', name: 'Fuerza', status: 'active', sessions: [{ id: 's1', name: 'A', exercises: [
+      { id: 'cfg1', exerciseId: 'bench', modality: 'traditional', sets: [{ id: 'ps1' }], rirTarget: 2 }
+    ] }] }],
+    workouts: [{ id: 'w1', planId: 'p1', sessionId: 's1', status: 'completed', startedAt: '2026-01-01T10:00:00.000Z', exercises: [
+      { id: 'we1', exerciseId: 'bench', configId: 'cfg1', modality: 'traditional', sets: [{ id: 'ws1' }], rirTarget: 0 }
+    ] }], measurements: [], settings: []
+  } };
+  assert.equal(validateBackup(backup), true);
+  const invalidPlan = structuredClone(backup);
+  invalidPlan.data.plans[0].sessions[0].exercises[0].rirTarget = 6;
+  assert.throws(() => validateBackup(invalidPlan), /RIR objetivo no válido/i);
+  const invalidWorkout = structuredClone(backup);
+  invalidWorkout.data.workouts[0].exercises[0].rirTarget = 1.5;
+  assert.throws(() => validateBackup(invalidWorkout), /RIR objetivo no válido/i);
+  const legacy = structuredClone(backup);
+  delete legacy.data.plans[0].sessions[0].exercises[0].rirTarget;
+  delete legacy.data.workouts[0].exercises[0].rirTarget;
+  assert.equal(validateBackup(legacy), true);
+});
+
+process.stdout.write(`\n${passed}/16 pruebas superadas.\n`);

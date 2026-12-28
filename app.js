@@ -2,7 +2,7 @@ import { openDB, getAll, getById, put, remove, update, readAllStores, replaceAll
 import {
   APP_VERSION, BACKUP_FORMAT_VERSION, uid, nowISO, todayISO, num, round, fmt, fmtDate, fmtDateTime,
   fmtDuration, escapeHTML, navyBodyFat, workoutVolume, countWorkoutSets, averageMoving, validateBackup,
-  csvCell, toCSV, downloadBlob, lastCompletedExercise, clamp
+  csvCell, toCSV, downloadBlob, lastCompletedExercise, clamp, isRepRangeAchieved
 } from './utils.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -195,7 +195,11 @@ function configExerciseName(config) {
 function configTargetSummary(config) {
   if (config.modality === 'traditional' || config.modality === 'isometric') {
     const sets = config.sets || [];
-    return `${sets.length} series${sets[0] ? ` · ${config.modality === 'isometric' ? `${sets[0].targetSeconds || '—'} s` : `${sets[0].reps || '—'} rep`}` : ''}`;
+    const target = config.modality === 'isometric'
+      ? `${sets[0]?.targetSeconds || '—'} s`
+      : config.repRange ? `${config.repRange.min}–${config.repRange.max} reps` : `${sets[0]?.reps || '—'} rep`;
+    const rir = config.modality === 'traditional' && config.rirTarget !== undefined && config.rirTarget !== null && config.rirTarget !== '' ? ` · RIR ${config.rirTarget}` : '';
+    return `${sets.length} series${sets.length ? ` · ${target}` : ''}${rir}`;
   }
   if (config.modality === 'emom') return `${fmtDuration(config.params?.durationSec || 0)} · cada ${config.params?.intervalSec || 1} min`;
   if (config.modality === 'amrap') return `${fmtDuration(config.params?.timeLimitSec || 0)} límite`;
@@ -219,6 +223,8 @@ function buildWorkoutExercise(config, workouts) {
     done: false, note: ''
   }));
   const baseSets = structuredClone(configuredSets);
+  const repRange = config.repRange ? structuredClone(config.repRange) : null;
+  let progressionReady = false;
   if (previous?.exercise?.sets?.length) {
     const oldSets = previous.exercise.sets.filter(set => set.done);
     for (let index = 0; index < Math.min(baseSets.length, oldSets.length); index++) {
@@ -227,6 +233,10 @@ function buildWorkoutExercise(config, workouts) {
       if (old.weight !== undefined && old.weight !== null) baseSets[index].weight = old.weight;
       if (old.seconds !== undefined && old.seconds !== null) baseSets[index].seconds = old.seconds;
     }
+    const previousRange = previous.exercise.repRange;
+    const previousRangeMatches = previousRange && repRange && Number(previousRange.min) === Number(repRange.min) && Number(previousRange.max) === Number(repRange.max);
+    progressionReady = !!(previousRangeMatches && oldSets.length === configuredSets.length && isRepRangeAchieved(oldSets, repRange));
+    if (progressionReady) baseSets.forEach(set => { set.reps = repRange.min; });
   }
   const previousParams = previous?.exercise?.result || previous?.exercise?.params || null;
   const params = structuredClone(config.params || {});
@@ -254,7 +264,8 @@ function buildWorkoutExercise(config, workouts) {
     plannedExerciseId: config.exerciseId, plannedSnapshot,
     alternativeOptions, alternativeAttempts: [],
     snapshot: plannedSnapshot,
-    modality: config.modality, restSec: config.restSec || 90,
+    modality: config.modality, restSec: config.restSec || 90, repRange, progressionReady,
+    rirTarget: config.rirTarget ?? null,
     notes: config.notes || '', groupName: config.groupName || '', groupRounds: config.groupRounds || 1,
     groupRestSec: config.groupRestSec || 0,
     progressionInstruction: config.progressionInstruction || catalogExercise?.progressionInstruction || '',
@@ -313,10 +324,20 @@ function renderWorkoutExercise(exercise, index) {
   const modality = exercise.modality;
   const traditional = modality === 'traditional' || modality === 'isometric';
   const title = exercise.snapshot?.name || 'Ejercicio';
-  const targetText = modality === 'traditional' ? `${exercise.sets.length} series · descanso ${exercise.restSec}s` :
+  const repRange = modality === 'traditional' ? exercise.repRange : null;
+  const rangeAchieved = !!(repRange && exercise.sets.length >= (exercise.templateSets || []).length && isRepRangeAchieved(exercise.sets, repRange));
+  const targetText = modality === 'traditional' ? `${exercise.sets.length} series${repRange ? ` · ${repRange.min}–${repRange.max} reps` : ''} · descanso ${exercise.restSec}s` :
     modality === 'isometric' ? `${exercise.sets.length} series · objetivo ${exercise.sets[0]?.targetSeconds || '—'} s` :
     (MODALITY_LABELS[modality] || modality);
+  const doubleProgressionNote = repRange ? (rangeAchieved
+    ? `<div class="rep-range-guide achieved"><strong>¡Rango completado!</strong> Has llegado a ${repRange.max} repeticiones en todas las series. En la próxima sesión, aumenta la carga y vuelve a ${repRange.min} reps.</div>`
+    : exercise.progressionReady
+      ? `<div class="rep-range-guide ready"><strong>Hoy toca subir la carga.</strong> La última vez completaste el máximo en todas las series. Aumenta el peso y empieza de nuevo en ${repRange.min} reps.</div>`
+      : `<div class="rep-range-guide"><strong>Doble progresión:</strong> mantén la carga e intenta avanzar de ${repRange.min} a ${repRange.max} reps. Cuando completes ${repRange.max} en todas las series, sube el peso en la próxima sesión y vuelve a ${repRange.min}.</div>`
+  ) : '';
   const instruction = exercise.progressionInstruction ? `<div class="progression-note"><strong>Para hoy:</strong> ${escapeHTML(exercise.progressionInstruction)}</div>` : '';
+  const rirBadge = modality === 'traditional' && exercise.rirTarget !== null && exercise.rirTarget !== undefined && exercise.rirTarget !== ''
+    ? `<span class="pill pill-blue rir-target">RIR objetivo: ${escapeHTML(exercise.rirTarget)}</span>` : '';
   const group = exercise.groupName ? `<span class="pill pill-blue">${escapeHTML(exercise.groupName)} · ${exercise.groupRounds || 1} rondas${exercise.groupRestSec ? ` · ${exercise.groupRestSec}s entre rondas` : ''}</span>` : '';
   const isAlternative = exercise.exerciseId !== exercise.plannedExerciseId;
   const alternativeControl = (exercise.alternativeOptions || []).length > 1 ? `<div class="set-actions"><button class="button button-quiet button-small" type="button" data-action="change-workout-exercise" data-exercise-id="${exercise.id}">↔ Cambiar ejercicio</button>${isAlternative ? `<span class="pill pill-blue">Alternativa · previsto: ${escapeHTML(exercise.plannedSnapshot?.name || 'Ejercicio')}</span>` : ''}</div>` : '';
@@ -361,11 +382,12 @@ function renderWorkoutExercise(exercise, index) {
     <section class="section card workout-exercise">
       <div class="workout-exercise-header">
         <span class="exercise-number">${index + 1}</span>
-        <div class="exercise-title"><h3>${escapeHTML(title)}</h3><p>${escapeHTML(targetText)} ${group ? `· ${group}` : ''}</p></div>
+        <div class="exercise-title"><h3>${escapeHTML(title)}</h3><p>${escapeHTML(targetText)} ${group ? `· ${group}` : ''}</p>${rirBadge ? `<div class="top-space">${rirBadge}</div>` : ''}</div>
         <div class="exercise-tools">${completedBadge}<button class="icon-action" type="button" data-action="exercise-menu" data-exercise-id="${exercise.id}" aria-label="Opciones del ejercicio">···</button></div>
       </div>
       ${alternativeControl}
       ${previousAttempts}
+      ${doubleProgressionNote}
       ${instruction}
       ${exercise.previousInfo ? `<div class="tiny muted top-space">Última vez (${fmtDate(exercise.previousInfo.date)}): ${escapeHTML(exercise.previousInfo.summary || 'Sesión registrada')} · ${escapeHTML(exercise.previousInfo.planName || '')}</div>${exercise.previousInfo.comments ? `<div class="progression-note top-space"><strong>Comentarios anteriores:</strong> ${escapeHTML(exercise.previousInfo.comments)}</div>` : ''}` : ''}
       ${exercise.notes ? `<p class="small muted top-space">${escapeHTML(exercise.notes)}</p>` : ''}
@@ -400,7 +422,7 @@ function summarizeAttempt(exercise) {
     : Object.entries(exercise.result || {}).filter(([key, value]) => key !== 'savedAt' && value !== '').slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ') || Object.entries(exercise.params || {}).filter(([key, value]) => value !== '' && value !== null && value !== undefined && String(value) !== String(exercise.templateParams?.[key] ?? '')).slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ');
   return {
     exerciseId: exercise.exerciseId, snapshot: structuredClone(exercise.snapshot || {}), modality: exercise.modality,
-    sets: structuredClone(exercise.sets || []), params: structuredClone(exercise.params || {}),
+    sets: structuredClone(exercise.sets || []), params: structuredClone(exercise.params || {}), repRange: exercise.repRange ? structuredClone(exercise.repRange) : null,
     result: structuredClone(exercise.result || null), comment: exercise.comment || '', summary
   };
 }
@@ -425,7 +447,8 @@ async function switchWorkoutExercise(exerciseId, alternativeId) {
     modality: target.modality, sets: structuredClone(exercise.templateSets || exercise.sets || []),
     params: structuredClone(exercise.templateParams || exercise.params || {}), restSec: exercise.restSec,
     notes: exercise.notes, groupName: exercise.groupName, groupRounds: exercise.groupRounds,
-    groupRestSec: exercise.groupRestSec, alternativeExerciseIds: (exercise.alternativeOptions || []).filter(item => item.id !== target.id).map(item => item.id)
+    groupRestSec: exercise.groupRestSec, alternativeExerciseIds: (exercise.alternativeOptions || []).filter(item => item.id !== target.id).map(item => item.id),
+    repRange: exercise.repRange ? structuredClone(exercise.repRange) : null
   };
   const replacement = buildWorkoutExercise(config, state.workouts);
   replacement.id = exercise.id;
@@ -557,7 +580,7 @@ function setsEditorHTML(config, modality) {
 function setEditorRow(set, index, modality) {
   const firstLabel = modality === 'isometric' ? 'Tiempo (s)' : 'Reps';
   const firstField = modality === 'isometric' ? 'targetSeconds' : 'reps';
-  return `<div class="grid-2 config-set-row" data-config-set="${index}"><label class="field"><span>${index + 1}. ${firstLabel}</span><input class="input" type="number" min="0" step="1" name="set_${index}_${firstField}" value="${escapeHTML(set[firstField] ?? '')}"></label><div class="row"><label class="field grow"><span>Carga (kg)</span><input class="input" type="number" min="0" step="0.5" name="set_${index}_weight" value="${escapeHTML(set.weight ?? '')}"></label><button class="icon-action" type="button" data-action="config-remove-set" data-index="${index}" title="Eliminar serie">−</button></div></div>`;
+  return `<div class="grid-2 config-set-row" data-config-set="${index}"><label class="field config-reps-field"><span>${index + 1}. ${firstLabel}</span><input class="input" type="number" min="0" step="1" name="set_${index}_${firstField}" value="${escapeHTML(set[firstField] ?? '')}"></label><div class="row"><label class="field grow"><span>Carga (kg)</span><input class="input" type="number" min="0" step="0.5" name="set_${index}_weight" value="${escapeHTML(set.weight ?? '')}"></label><button class="icon-action" type="button" data-action="config-remove-set" data-index="${index}" title="Eliminar serie">−</button></div></div>`;
 }
 
 function renderAlternativePicker(config, modality, selectedExerciseId, preservedIds = []) {
@@ -619,7 +642,18 @@ function openExerciseConfigForm(planId, sessionId, configId = null) {
         <label class="field"><span>Ejercicio del catálogo</span><select class="select" name="exerciseId" id="catalog-exercise-select"><option value="">＋ Crear ejercicio nuevo…</option>${catalogOptions}</select><span class="field-hint">El catálogo permite reutilizar el mismo ejercicio en distintos planes y conservar su historial.</span></label>
         <label class="field" id="new-exercise-name-field"><span>Nombre / variante</span><input class="input" name="newExerciseName" maxlength="100" placeholder="Ej. Press banca con barra" value="${escapeHTML(config ? (state.exercises.find(item => item.id === config.exerciseId)?.name || config.snapshot?.name || '') : '')}"></label>
         <div class="form-grid"><label class="field"><span>Modalidad</span><select class="select" name="modality" id="exercise-modality"><option value="traditional" ${modality === 'traditional' ? 'selected' : ''}>Tradicional</option><option value="emom" ${modality === 'emom' ? 'selected' : ''}>EMOM</option><option value="amrap" ${modality === 'amrap' ? 'selected' : ''}>AMRAP</option><option value="isometric" ${modality === 'isometric' ? 'selected' : ''}>Isométrico</option><option value="timed" ${modality === 'timed' ? 'selected' : ''}>Por tiempo</option><option value="cardio" ${modality === 'cardio' ? 'selected' : ''}>Cardio</option></select></label><label class="field"><span>Descanso (segundos)</span><input class="input" type="number" min="0" max="3600" step="5" name="restSec" value="${config?.restSec ?? 90}"></label></div>
-        <div id="traditional-fields" data-modality-fields="traditional" class="${['traditional','isometric'].includes(modality) ? '' : 'hidden'}"><div class="section-heading"><h3>Objetivos por serie</h3><span class="tiny muted">Reps / tiempo y kg</span></div>${setsEditorHTML(config, modality)}</div>
+        <div id="traditional-fields" data-modality-fields="traditional" class="${['traditional','isometric'].includes(modality) ? '' : 'hidden'}"><div class="section-heading"><h3>Objetivos por serie</h3><span class="tiny muted">Reps / tiempo y kg</span></div>${setsEditorHTML(config, modality)}
+          <div id="double-progression-config" class="rep-range-config ${modality === 'traditional' ? '' : 'hidden'}">
+            <label class="checkbox-line"><input type="checkbox" id="double-progression-enabled" name="doubleProgressionEnabled" value="yes" ${config?.repRange ? 'checked' : ''}><span><strong>Usar doble progresión</strong> (rango de repeticiones)</span></label>
+            <div id="double-progression-fields" class="${config?.repRange ? '' : 'hidden'} top-space">
+              <div class="form-grid"><label class="field"><span>Desde (reps)</span><input class="input" type="number" min="1" max="99" step="1" name="repRangeMin" value="${config?.repRange?.min ?? 6}"></label><label class="field"><span>Hasta (reps)</span><input class="input" type="number" min="2" max="100" step="1" name="repRangeMax" value="${config?.repRange?.max ?? 10}"></label></div>
+              <p class="rep-range-help">Mantén el mismo peso hasta completar el máximo en todas las series. En la siguiente sesión, aumenta la carga y vuelve al mínimo.</p>
+            </div>
+          </div>
+        </div>
+        <div id="rir-target-field" class="${modality === 'traditional' ? '' : 'hidden'}">
+          <label class="field"><span>RIR objetivo (opcional)</span><select class="select" name="rirTarget" id="rir-target-select"><option value="">Sin especificar</option>${[0,1,2,3,4,5].map(value => `<option value="${value}" ${config?.rirTarget !== undefined && config?.rirTarget !== null && Number(config.rirTarget) === value ? 'selected' : ''}>${value}</option>`).join('')}</select><span class="field-hint">Repeticiones que te quedarían al terminar cada serie. 0 = ninguna repetición en reserva; 2 = podrías hacer unas 2 más.</span></label>
+        </div>
         <div id="emom-fields" data-modality-fields="emom" class="stack ${modality === 'emom' ? '' : 'hidden'}"><div class="form-grid"><label class="field"><span>Duración (min)</span><input class="input" type="number" min="1" step="1" name="durationMin" value="${fmt((config?.params?.durationSec || 600) / 60, 0)}"></label><label class="field"><span>Intervalo (min)</span><input class="input" type="number" min="0.25" step="0.25" name="intervalMin" value="${config?.params?.intervalSec ? config.params.intervalSec / 60 : 1}"></label><label class="field"><span>Reps objetivo</span><input class="input" type="number" min="0" step="1" name="targetReps" value="${config?.params?.targetReps ?? ''}"></label><label class="field"><span>Carga (kg)</span><input class="input" type="number" min="0" step="0.5" name="emomWeight" value="${config?.params?.weight ?? ''}"></label></div></div>
         <div id="amrap-fields" data-modality-fields="amrap" class="stack ${modality === 'amrap' ? '' : 'hidden'}"><label class="field"><span>Tiempo límite (min)</span><input class="input" type="number" min="1" step="1" name="timeLimitMin" value="${fmt((config?.params?.timeLimitSec || 600) / 60, 0)}"></label><label class="field"><span>Ejercicios / repeticiones del bloque</span><textarea class="textarea" name="amrapStructure" placeholder="Ej. 10 sentadillas + 8 flexiones">${escapeHTML(config?.params?.structure || '')}</textarea></label><label class="field"><span>Carga opcional (kg)</span><input class="input" type="number" min="0" step="0.5" name="amrapWeight" value="${config?.params?.weight ?? ''}"></label></div>
         <div id="timed-fields" data-modality-fields="timed" class="stack ${modality === 'timed' ? '' : 'hidden'}"><label class="field"><span>Objetivo (texto)</span><input class="input" name="timedTarget" value="${escapeHTML(config?.params?.target || '')}" placeholder="Ej. Completar 2 km"></label><div class="form-grid"><label class="field"><span>Tiempo objetivo (seg)</span><input class="input" type="number" min="0" name="targetTimeSec" value="${config?.params?.targetTimeSec ?? ''}"></label><label class="field"><span>Distancia (km)</span><input class="input" type="number" min="0" step="0.01" name="targetDistanceKm" value="${config?.params?.targetDistanceKm ?? ''}"></label></div></div>
@@ -658,6 +692,12 @@ function toggleExerciseModalFields() {
       });
     }
   }
+  $('#rir-target-field', form)?.classList.toggle('hidden', modality !== 'traditional');
+  const progressionConfig = $('#double-progression-config', form);
+  const progressionEnabled = modality === 'traditional' && !!$('#double-progression-enabled', form)?.checked;
+  progressionConfig?.classList.toggle('hidden', modality !== 'traditional');
+  $('#double-progression-fields', form)?.classList.toggle('hidden', !progressionEnabled);
+  form.classList.toggle('double-progression-on', progressionEnabled);
   const picker = $('#alternative-exercises-picker', form);
   if (picker) {
     const checkedIds = $$('input[name="alternativeExerciseIds"]:checked', picker).map(input => input.value);
@@ -966,7 +1006,7 @@ async function removeExerciseConfig(planId, sessionId, configId) {
   await reloadData(); toast('Ejercicio retirado de la sesión.'); render();
 }
 
-function collectSetsFromForm(data, modality) {
+function collectSetsFromForm(data, modality, repRangeMin = null) {
   const firstKey = modality === 'isometric' ? 'targetSeconds' : 'reps';
   const indexes = new Set();
   for (const key of data.keys()) {
@@ -974,7 +1014,7 @@ function collectSetsFromForm(data, modality) {
     if (match) indexes.add(Number(match[1]));
   }
   return [...indexes].sort((a, b) => a - b).map(index => ({
-    id: uid(), [firstKey]: num(data.get(`set_${index}_${firstKey}`)) ?? '',
+    id: uid(), [firstKey]: modality === 'traditional' && repRangeMin !== null ? repRangeMin : (num(data.get(`set_${index}_${firstKey}`)) ?? ''),
     weight: num(data.get(`set_${index}_weight`)) ?? ''
   }));
 }
@@ -998,7 +1038,20 @@ async function saveExerciseConfigForm(form) {
     isNewCatalogExercise = true;
   }
   const restSec = clamp(num(data.get('restSec')) ?? 90, 0, 3600);
-  const sets = ['traditional', 'isometric'].includes(modality) ? collectSetsFromForm(data, modality) : [];
+  const rirTarget = modality === 'traditional' && data.get('rirTarget') !== '' ? num(data.get('rirTarget')) : null;
+  if (rirTarget !== null && (!Number.isInteger(rirTarget) || rirTarget < 0 || rirTarget > 5)) {
+    throw new Error('El RIR objetivo debe ser un número entero entre 0 y 5.');
+  }
+  let repRange = null;
+  if (modality === 'traditional' && data.get('doubleProgressionEnabled') === 'yes') {
+    const min = num(data.get('repRangeMin'));
+    const max = num(data.get('repRangeMax'));
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 100 || max <= min) {
+      throw new Error('Indica un rango válido: el mínimo debe ser al menos 1 y el máximo debe ser mayor (hasta 100 reps).');
+    }
+    repRange = { min, max };
+  }
+  const sets = ['traditional', 'isometric'].includes(modality) ? collectSetsFromForm(data, modality, repRange?.min ?? null) : [];
   if (['traditional', 'isometric'].includes(modality) && !sets.length) throw new Error('Añade al menos una serie.');
   const params = {};
   if (modality === 'emom') {
@@ -1024,7 +1077,7 @@ async function saveExerciseConfigForm(form) {
   const nextConfig = {
     ...(config || {}), id: config?.id || uid(), exerciseId: catalogExercise.id,
     snapshot: { id: catalogExercise.id, name: catalogExercise.name, modality }, modality,
-    restSec, sets, params,
+    restSec, sets, params, repRange, rirTarget,
     groupName: String(data.get('groupName') || '').trim(),
     groupRounds: clamp(num(data.get('groupRounds')) || 1, 1, 30),
     groupRestSec: clamp(num(data.get('groupRestSec')) || 0, 0, 3600),
@@ -1051,7 +1104,9 @@ function addConfigSet() {
   if (!editor) return;
   const modality = $('#exercise-modality', form).value;
   const index = $$('.config-set-row', editor).length;
-  editor.insertAdjacentHTML('beforeend', setEditorRow(modality === 'isometric' ? { targetSeconds: 30, weight: '' } : { reps: 10, weight: '' }, index, modality));
+  const rangeMin = num($('#repRangeMin', form)?.value);
+  const defaultReps = $('#double-progression-enabled', form)?.checked && rangeMin ? rangeMin : 10;
+  editor.insertAdjacentHTML('beforeend', setEditorRow(modality === 'isometric' ? { targetSeconds: 30, weight: '' } : { reps: defaultReps, weight: '' }, index, modality));
 }
 
 function removeConfigSet(index) {
@@ -1808,7 +1863,7 @@ async function handleAppChange(event) {
       }
       return;
     }
-    if (target.id === 'exercise-modality') { toggleExerciseModalFields(); return; }
+    if (target.id === 'exercise-modality' || target.id === 'double-progression-enabled') { toggleExerciseModalFields(); return; }
     if (target.id === 'catalog-exercise-select') {
       const exercise = state.exercises.find(item => item.id === target.value);
       if (exercise) $('#exercise-modality').value = exercise.modality;
